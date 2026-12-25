@@ -96,6 +96,16 @@ class AppConfig:
         return self.data_dir / "playlist_selection.json"
 
     @property
+    def sync_manifest_path(self) -> Path:
+        """Ownership manifest of AMO-created Apple Music playlists (gitignored)."""
+        return self.data_dir / "sync_manifest.json"
+
+    @property
+    def sync_report_csv_path(self) -> Path:
+        """CSV audit report produced after Phase 4 sync execution."""
+        return self.reports_dir / "sync_report.csv"
+
+    @property
     def reports_dir(self) -> Path:
         """Directory holding generated reports (gitignored)."""
         return self.project_root / "reports"

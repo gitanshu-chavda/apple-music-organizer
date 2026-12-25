@@ -21,6 +21,13 @@ from apple_music_organizer.extraction.library_extractor import (
     SourceVerificationError,
     extract_collection,
 )
+from apple_music_organizer.playlists.playlist_creator import (
+    PlaylistSyncError,
+    apply_sync_plan,
+    build_sync_plan,
+    render_sync_plan,
+    write_sync_report_csv,
+)
 from apple_music_organizer.playlists.preview import (
     build_organization_plan,
     render_dry_run_summary,
@@ -35,7 +42,6 @@ from apple_music_organizer.playlists.selection import (
     run_interactive_selection,
     run_simple_artist_selection,
 )
-from apple_music_organizer.playlists.sync_interface import DisabledPlaylistManager
 from apple_music_organizer.processing.genre_mapping import load_genre_mapping
 from apple_music_organizer.storage.json_store import (
     load_album_cache,
@@ -45,6 +51,7 @@ from apple_music_organizer.storage.json_store import (
     save_collection_export,
     save_playlist_selection,
 )
+from apple_music_organizer.storage.manifest import load_sync_manifest
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -253,17 +260,47 @@ def build_parser() -> argparse.ArgumentParser:
 
     sync_parser = subparsers.add_parser(
         "sync",
-        help="Playlist creation/sync (DISABLED pending Phase 0 UI availability).",
+        help="Dry-run or create/update selected AMO-owned playlists (requires --apply + confirm).",
+    )
+    sync_parser.add_argument(
+        "--input",
+        type=Path,
+        default=None,
+        help="Optional normalized favorites JSON path (default: data/normalized_favorites.json).",
+    )
+    sync_parser.add_argument(
+        "--mapping",
+        type=Path,
+        default=None,
+        help="Optional broad genre mapping JSON path (default: config/genre_mapping.json).",
+    )
+    sync_parser.add_argument(
+        "--selection",
+        type=Path,
+        default=None,
+        help="Optional user selection JSON path (default: data/playlist_selection.json).",
+    )
+    sync_parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=None,
+        help="Optional ownership manifest JSON path (default: data/sync_manifest.json).",
+    )
+    sync_parser.add_argument(
+        "--source-url",
+        type=str,
+        default=None,
+        help="Optional direct Favourite Songs URL (uses export source_url if omitted).",
     )
     sync_parser.add_argument(
         "--apply",
         action="store_true",
-        help="Reserved for explicit mutation confirmation in Phases 4-5.",
+        help="Actually create/update selected AMO-owned playlists after interactive confirmation.",
     )
     sync_parser.add_argument(
         "--remove-stale",
         action="store_true",
-        help="Reserved for opt-in stale track removal in Phase 5.",
+        help="Reserved for opt-in stale track removal in Phase 5 (not implemented yet).",
     )
 
     subparsers.add_parser("version", help="Print the installed AMO version.")
@@ -653,6 +690,141 @@ def _run_demo(config: AppConfig, *, output_dir: Path | None) -> int:
     return 0
 
 
+def _run_sync(
+    config: AppConfig,
+    *,
+    input_path: Path | None,
+    mapping_path: Path | None,
+    selection_path: Path | None,
+    manifest_path: Path | None,
+    source_url: str | None,
+    apply_changes: bool,
+    remove_stale: bool,
+) -> int:
+    if remove_stale:
+        print(
+            "Error: --remove-stale is part of Phase 5 and is not implemented yet. "
+            "Run Phase 4 additions only without --remove-stale.",
+            file=sys.stderr,
+        )
+        return 2
+
+    source_file = input_path or config.favorites_normalized_path
+    map_file = mapping_path or config.genre_mapping_path
+    sel_file = selection_path or config.playlist_selection_path
+    man_file = manifest_path or config.sync_manifest_path
+
+    if not source_file.exists():
+        print(
+            f"Error: input file not found: {source_file}. Run 'amo extract' first.", file=sys.stderr
+        )
+        return 2
+    if not map_file.exists():
+        print(f"Error: genre mapping file not found: {map_file}", file=sys.stderr)
+        return 2
+    if not sel_file.exists():
+        print(
+            f"Error: selection file not found: {sel_file}\n"
+            "AMO never auto-creates playlists. Run 'amo select' first to choose artists/genres.",
+            file=sys.stderr,
+        )
+        return 2
+
+    selection = load_playlist_selection(sel_file)
+    if not selection.confirmed or selection.total_selected == 0:
+        print(
+            "Error: selection file is empty or unconfirmed. Run 'amo select' and confirm first.",
+            file=sys.stderr,
+        )
+        return 2
+
+    export = load_collection_export(source_file)
+    mapping = load_genre_mapping(map_file)
+    full_plan = build_organization_plan(
+        export.songs,
+        mapping,
+        source_track_count=export.stats.unique_track_count or len(export.songs),
+    )
+    selected_plan, missing_selected = filter_organization_plan(full_plan, selection)
+    for category, labels in missing_selected.items():
+        if labels:
+            print(
+                f"Warning: previously selected {category} not found in data: {', '.join(labels)}",
+                file=sys.stderr,
+            )
+
+    manifest = load_sync_manifest(man_file)
+    songs_by_key = {song.canonical_key: song for song in export.songs}
+    sync_plan = build_sync_plan(selected_plan, songs_by_key, manifest)
+    print(render_sync_plan(sync_plan))
+
+    if not apply_changes:
+        print(
+            "Dry-run only: no Apple Music playlists were modified.\n"
+            "To create/update the playlists above, re-run with '--apply' "
+            "(recommended: amo --browser chrome --storefront in sync --apply)."
+        )
+        return 0
+
+    if not sync_plan.mutating_actions:
+        print("Nothing to create or add; all selected AMO-owned playlists are up to date.")
+        return 0
+
+    favourites_url = source_url or export.source_url or config.effective_start_url
+    try:
+        answer = (
+            input(
+                f"Apply {len(sync_plan.mutating_actions)} playlist action(s) "
+                f"({sync_plan.total_tracks_to_add} track addition(s)) in Apple Music? [y/N]: "
+            )
+            .strip()
+            .casefold()
+        )
+    except (EOFError, KeyboardInterrupt):
+        print("\nCancelled; no playlists modified.")
+        return 1
+
+    if answer not in {"y", "yes"}:
+        print("Cancelled; no playlists modified.")
+        return 1
+
+    session = BrowserSession(config, headless=False)
+    try:
+        with session.open_page(start_url=favourites_url) as page:
+            page.locator("[data-testid='track-list-item']").first.wait_for(
+                state="attached",
+                timeout=config.navigation_timeout_ms,
+            )
+            page.wait_for_timeout(1500)
+            _updated_manifest, results = apply_sync_plan(
+                page,
+                sync_plan,
+                manifest,
+                manifest_path=man_file,
+                favourites_url=favourites_url,
+                progress_callback=lambda msg: print(msg, flush=True),
+            )
+    except BrowserDependencyError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    except PlaylistSyncError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    report_path = write_sync_report_csv(config.sync_report_csv_path, results)
+    ok_count = sum(1 for r in results if r.status == "success")
+    partial_count = sum(1 for r in results if r.status == "partial")
+    failed_count = sum(1 for r in results if r.status == "failed")
+    skipped_count = sum(1 for r in results if r.status == "skipped")
+    print(
+        f"\nSync complete: success={ok_count}, partial={partial_count}, "
+        f"failed={failed_count}, skipped={skipped_count}"
+    )
+    print(f"Manifest saved: {man_file}")
+    print(f"Sync report:    {report_path}")
+    return 0 if failed_count == 0 else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point returning a POSIX-style exit code."""
     parser = build_parser()
@@ -712,8 +884,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_demo(config, output_dir=args.output_dir)
 
     if args.command == "sync":
-        print(DisabledPlaylistManager.REASON, file=sys.stderr)
-        return 2
+        return _run_sync(
+            config,
+            input_path=args.input,
+            mapping_path=args.mapping,
+            selection_path=args.selection,
+            manifest_path=args.manifest,
+            source_url=args.source_url,
+            apply_changes=args.apply,
+            remove_stale=args.remove_stale,
+        )
 
     print(f"Unknown command: {args.command}", file=sys.stderr)
     return 2

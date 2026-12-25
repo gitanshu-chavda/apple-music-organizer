@@ -27,7 +27,8 @@ AMO is built around a strict safety contract: **no passwords, 2FA codes, cookie 
 | Interactive searchable artist & genre selection (`amo select`) | Implemented (read-only) |
 | Selected-only dry-run preview & offline synthetic demo (`amo preview --selection`, `amo demo`) | Implemented (Phase 3) |
 | Synthetic HTML/JSON fixtures & GitHub Actions CI | Implemented |
-| Playlist creation & sync (`amo sync`) | **Disabled** (Web UI controls unavailable in Phase 0) |
+| Manifest-gated playlist creation & track addition (`amo sync --apply`) | Implemented (Phase 4) |
+| Stale track removal (`--remove-stale`) | Planned (Phase 5) |
 
 ## Known Limitations (Verified in Phase 0)
 
@@ -147,9 +148,15 @@ amo --browser chrome --storefront in connect --write-report
 
 # 5. Generate dry-run preview reports strictly for your confirmed selection
 amo preview --selection data/playlist_selection.json
+
+# 6. Inspect the Phase 4 sync plan (dry-run by default — no Apple Music changes)
+amo sync
+
+# 7. Apply ONLY selected AMO-owned playlists (requires --apply + interactive [y/N] confirmation)
+amo --browser chrome --storefront in sync --apply
 ```
 
-`amo sync` is intentionally **disabled** (exits with status `2` and explains the Phase 0 limitation).
+`--remove-stale` is part of Phase 5 and is not implemented yet.
 
 ## Running Tests & Quality Checks
 
