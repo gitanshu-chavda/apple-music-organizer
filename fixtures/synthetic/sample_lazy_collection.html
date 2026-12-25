@@ -171,9 +171,13 @@
       appendRows(batch1);
 
       scroller.addEventListener("scroll", () => {
-        if (!loadedBatch2 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 20) {
+        if (
+          !loadedBatch2 &&
+          scroller.scrollTop > 0 &&
+          scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 60
+        ) {
           loadedBatch2 = true;
-          setTimeout(() => appendRows(batch2), 30);
+          setTimeout(() => appendRows(batch2), 15);
         }
       });
     </script>

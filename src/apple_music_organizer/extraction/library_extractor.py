@@ -441,6 +441,7 @@ def extract_collection(
               if (!el) return;
               const delta = Math.max(100, Math.round(el.clientHeight * ratio));
               el.scrollTop = Math.min(el.scrollHeight, el.scrollTop + delta);
+              el.dispatchEvent(new Event("scroll"));
             }""",
             {"sel": SCROLL_CONTAINER_SELECTOR, "ratio": step_ratio},
         )
