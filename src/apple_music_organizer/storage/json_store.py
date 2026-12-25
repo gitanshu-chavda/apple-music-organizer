@@ -16,6 +16,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from apple_music_organizer.models.selection import PlaylistSelection
 from apple_music_organizer.models.song import SCHEMA_VERSION, AlbumMetadata, CollectionExport
 
 
@@ -102,3 +103,16 @@ def load_album_cache(path: Path) -> dict[str, AlbumMetadata]:
         for album_id, meta in albums.items()
         if isinstance(meta, dict)
     }
+
+
+def save_playlist_selection(path: Path, selection: PlaylistSelection) -> Path:
+    """Persist explicit user playlist choices atomically."""
+    return write_json_atomic(path, selection.to_dict())
+
+
+def load_playlist_selection(path: Path) -> PlaylistSelection:
+    """Load explicit user playlist choices from JSON."""
+    raw = read_json(path)
+    if not isinstance(raw, dict):
+        raise ValueError(f"Expected JSON object in selection file {path}")
+    return PlaylistSelection.from_dict(raw)

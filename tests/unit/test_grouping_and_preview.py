@@ -152,6 +152,6 @@ def test_genre_grouping_handles_multi_genre_generic_unknown_and_unmapped() -> No
     assert len(plan.missing_genre_keys) == 2
 
     summary = render_dry_run_summary(plan)
-    assert "Read-only mode" in summary
+    assert "Read-only discovery inventory" in summary
     assert "AMO - Genre - Unknown Genre" in summary
     assert "Synthwave" in summary

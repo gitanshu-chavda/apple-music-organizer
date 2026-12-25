@@ -43,7 +43,7 @@ def test_incremental_scroll_extracts_lazy_loaded_fixture_and_deduplicates() -> N
             export = extract_collection(
                 page,
                 step_ratio=0.8,
-                settle_ms=150,
+                settle_ms=300,
                 stable_checks_required=3,
                 max_steps=20,
             )

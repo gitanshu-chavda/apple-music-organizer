@@ -5,6 +5,11 @@ from apple_music_organizer.models.groups import (
     PlaylistProposal,
     UnmappedGenreEntry,
 )
+from apple_music_organizer.models.selection import (
+    PlaylistSelection,
+    SelectionCandidate,
+    SelectionCategory,
+)
 from apple_music_organizer.models.song import (
     SCHEMA_VERSION,
     AlbumMetadata,
@@ -24,6 +29,9 @@ __all__ = [
     "IdentityKind",
     "OrganizationPlan",
     "PlaylistProposal",
+    "PlaylistSelection",
+    "SelectionCandidate",
+    "SelectionCategory",
     "Song",
     "UnmappedGenreEntry",
 ]

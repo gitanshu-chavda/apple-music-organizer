@@ -24,7 +24,8 @@ AMO is built around a strict safety contract: **no passwords, 2FA codes, cookie 
 | Optional album genre pass (`--fetch-genres`): JSON-LD preferred, subtitle fallback, album-ID cache | Implemented (Phase 1) |
 | Atomic schema-versioned JSON/CSV persistence (`data/*.json`, `reports/*`) | Implemented (Phase 1) |
 | Artist grouping, exact & broad genre grouping, generic `Music` filtering, `Unknown Genre` fallback (`amo group`) | Implemented (Phase 2) |
-| Dry-run preview reports & offline synthetic demo (`amo preview`, `amo demo`) | Implemented (Phase 3) |
+| Interactive searchable artist & genre selection (`amo select`) | Implemented (read-only) |
+| Selected-only dry-run preview & offline synthetic demo (`amo preview --selection`, `amo demo`) | Implemented (Phase 3) |
 | Synthetic HTML/JSON fixtures & GitHub Actions CI | Implemented |
 | Playlist creation & sync (`amo sync`) | **Disabled** (Web UI controls unavailable in Phase 0) |
 
@@ -39,6 +40,7 @@ AMO is built around a strict safety contract: **no passwords, 2FA codes, cookie 
 
 - **Manual authentication only:** You sign in directly inside a visible Chromium window. AMO never asks for, reads, logs, or stores passwords, 2FA codes, cookies, or session tokens.
 - **No private APIs:** Only visible rendered DOM elements and publicly embedded page markup (`MusicAlbum` JSON-LD / visible subtitle) are inspected.
+- **No auto-created playlists:** AMO **never** automatically creates playlists for every discovered artist or genre. Use `amo select` to search, preview tracks, and explicitly confirm which playlists to include.
 - **Strict read-only mode:** Favourite Songs and existing playlists are never modified.
 - **Git-safe defaults:** `.gitignore` blocks `browser_profile/`, `data/*.json`, `reports/*`, and secret files so personal library data cannot be accidentally committed.
 
@@ -126,11 +128,17 @@ amo extract --fetch-genres
 # Optional: cap newly fetched albums during a partial run (cache is persisted between runs)
 amo extract --fetch-genres --max-albums 25
 
-# 3. Group extracted tracks into artist, exact genre, and broad genre JSON + unmapped CSV
+# 3. Group extracted tracks into discovery JSON + unmapped CSV
 amo group
 
-# 4. Generate full dry-run preview reports (reports/organization_preview.csv, reports/dry_run_summary.md, etc.)
-amo preview
+# 4. Interactively search artists/genres, preview matching songs, select/deselect, and confirm
+amo select
+
+# (Or test the selector offline with synthetic sample data)
+amo select --input fixtures/synthetic/sample_favorites.json --output reports/demo_selection.json
+
+# 5. Generate dry-run preview reports strictly for your confirmed selection
+amo preview --selection data/playlist_selection.json
 ```
 
 `amo sync` is intentionally **disabled** (exits with status `2` and explains the Phase 0 limitation).

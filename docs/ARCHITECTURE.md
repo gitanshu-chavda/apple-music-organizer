@@ -20,7 +20,8 @@ flowchart LR
     E --> S["storage/ (Atomic JSON/CSV & Album Cache)"]
     S --> P["processing/ (Normalize, Map & Group)"]
     M --> P
-    P --> R["playlists/preview.py (Dry-Run CSV/JSON/MD)"]
+    P --> SEL["playlists/selection.py (Interactive Search & Filter)"]
+    SEL --> R["playlists/preview.py (Selected-Only Dry-Run)"]
     R --> D["playlists/sync_interface.py (Disabled Stub)"]
 ```
 
@@ -43,6 +44,8 @@ flowchart LR
 | `src/apple_music_organizer/processing/artist_grouper.py` | Credited artist grouping (never splits combined strings heuristically) |
 | `src/apple_music_organizer/processing/genre_mapping.py` | Case/whitespace-normalized exact-to-broad mapping loader |
 | `src/apple_music_organizer/processing/genre_grouper.py` | Exact/broad genre grouping, `Unknown Genre` fallback, unmapped report |
+| `src/apple_music_organizer/models/selection.py` | `PlaylistSelection`, `SelectionCandidate`, `SelectionCategory` |
+| `src/apple_music_organizer/playlists/selection.py` | Interactive searchable artist/genre selector & strict selection filter |
 | `src/apple_music_organizer/playlists/preview.py` | `AMO -` playlist naming, dry-run summary Markdown, CSV/JSON exports |
 | `src/apple_music_organizer/playlists/sync_interface.py` | `PlaylistManager` protocol & `DisabledPlaylistManager` (Phase 0 limitation guard) |
 
@@ -52,6 +55,7 @@ flowchart LR
 - **Missing album links:** Rows past the initial ~100 omit `/album/` links in the tracklist; `genre_enricher.py` resolves them via a 2-hop `song -> album` lookup and caches strictly by catalog `album_id`.
 - **Unlinked rows:** Rows with no catalog links receive conservative composite keys, `weak_identity`, and `ambiguous_artists` warnings without silent merging or heuristic splitting.
 - **Genre source:** `MusicAlbum` JSON-LD is preferred for multi-genre accuracy; visible `<Genre> · <Year>` header subtitle is the fallback; generic `"Music"` is kept in `raw_genres` and excluded from playlist grouping; missing genres become `Unknown Genre`.
+- **User-selected playlists only:** `amo select` persists explicit user choices to `data/playlist_selection.json`. Unselected artists and genres are guaranteed to be excluded from selected previews and any future write operation.
 - **Mutation gate:** `PlaylistManager` defines the future boundary, while `DisabledPlaylistManager` explicitly refuses all writes until `New Playlist` / `Add to Playlist` controls are verified in a live session.
 
 ## Testing Strategy

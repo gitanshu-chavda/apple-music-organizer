@@ -119,15 +119,24 @@ def build_organization_plan(
 def render_dry_run_summary(
     plan: OrganizationPlan,
     stats: ExtractionStats | None = None,
+    *,
+    selection_applied: bool = False,
 ) -> str:
     """Format a human-readable Markdown dry-run summary report."""
     total_proposed = (
         len(plan.artist_groups) + len(plan.exact_genre_groups) + len(plan.broad_genre_groups)
     )
+    mode_notice = (
+        "> **Selected-only dry-run plan:** Showing ONLY playlists explicitly chosen by the user. "
+        "No Apple Music playlists were created, edited, or deleted."
+        if selection_applied
+        else "> **Read-only discovery inventory:** No playlists are created automatically. "
+        "Run `amo select` to choose specific artists/genres before any future creation."
+    )
     lines: list[str] = [
         "# Apple Music Organizer — Dry-Run Preview",
         "",
-        "> **Read-only mode:** No Apple Music playlists were created, edited, or deleted.",
+        mode_notice,
         "",
         f"- **Generated (UTC):** `{plan.generated_at_utc}`",
         f"- **Tracks analyzed:** {plan.source_track_count}",
@@ -267,10 +276,12 @@ def write_preview_outputs(
     *,
     config: AppConfig,
     stats: ExtractionStats | None = None,
+    selection_applied: bool = False,
 ) -> dict[str, Path]:
     """Write all group exports plus dry-run CSV reports and Markdown summary."""
     outputs = write_group_outputs(plan, config=config)
 
+    status_label = "selected_dry_run" if selection_applied else "discovery_inventory"
     preview_rows = [
         (
             prop.category,
@@ -278,7 +289,7 @@ def write_preview_outputs(
             prop.label,
             prop.track_count,
             prop.weak_identity_count,
-            "dry_run",
+            status_label,
         )
         for prop in (*plan.artist_groups, *plan.exact_genre_groups, *plan.broad_genre_groups)
     ]
@@ -307,6 +318,6 @@ def write_preview_outputs(
 
     outputs["dry_run_summary"] = write_text_atomic(
         config.preview_summary_path,
-        render_dry_run_summary(plan, stats=stats),
+        render_dry_run_summary(plan, stats=stats, selection_applied=selection_applied),
     )
     return outputs

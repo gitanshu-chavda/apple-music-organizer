@@ -78,6 +78,11 @@ class AppConfig:
         return self.data_dir / "broad_genre_groups.json"
 
     @property
+    def playlist_selection_path(self) -> Path:
+        """Explicit user-selected artist and genre playlist choices (gitignored)."""
+        return self.data_dir / "playlist_selection.json"
+
+    @property
     def reports_dir(self) -> Path:
         """Directory holding generated reports (gitignored)."""
         return self.project_root / "reports"

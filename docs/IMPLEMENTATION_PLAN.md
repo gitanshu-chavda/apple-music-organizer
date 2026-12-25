@@ -61,15 +61,17 @@ Deliverables:
 
 ---
 
-## Phase 3 — Dry-Run Preview & Synthetic Demo *(Implemented)*
+## Phase 3 — User-Selected Playlist Preview & Synthetic Demo *(Implemented)*
 
 Deliverables:
-- `playlists/preview.py` (`AMO - Artist - ...`, `AMO - Genre - ...`, `AMO - Broad Genre - ...`).
+- `models/selection.py` (`PlaylistSelection`, `SelectionCandidate`, `SelectionCategory`).
+- `playlists/selection.py` (interactive searchable artist/exact-genre/broad-genre selector, song preview, select/deselect, explicit confirmation, strict exclusion of unselected groups).
+- `playlists/preview.py` (`AMO - Artist - ...`, `AMO - Genre - ...`, `AMO - Broad Genre - ...`, selected-only vs. discovery inventory banner).
 - `playlists/sync_interface.py` (`PlaylistManager` protocol + `DisabledPlaylistManager` reflecting Phase 0 UI limitation).
-- CLI commands: `amo preview`, `amo demo`, and explicitly disabled `amo sync`.
+- CLI commands: `amo select`, `amo preview [--selection ...]`, `amo demo`, and explicitly disabled `amo sync`.
 - Synthetic demo dataset (`fixtures/synthetic/sample_favorites.json`).
 - Unit & end-to-end offline integration tests.
-- Commit checkpoint: `feat: implement Phase 2 artist/genre grouping and Phase 3 dry-run preview`
+- Commit checkpoints: `feat: implement Phases 1-3 read-only extraction, grouping, and dry-run preview`, `feat: add searchable user-selected playlist workflow`
 
 ---
 

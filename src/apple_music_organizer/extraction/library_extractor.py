@@ -226,8 +226,7 @@ def build_song_from_raw_row(
     structured_artists = deduplicate_artists(artist_links)
     if structured_artists:
         artists = tuple(structured_artists)
-        if not artist_display:
-            artist_display = ", ".join(credit.name for credit in artists)
+        artist_display = ", ".join(credit.name for credit in artists)
     else:
         # Never split combined artist strings heuristically; preserve as single credit and flag.
         artists = (ArtistCredit(name=artist_display),) if artist_display else ()

@@ -27,13 +27,21 @@ from apple_music_organizer.playlists.preview import (
     write_group_outputs,
     write_preview_outputs,
 )
+from apple_music_organizer.playlists.selection import (
+    filter_organization_plan,
+    render_selection_preview,
+    resolve_selection_from_names,
+    run_interactive_selection,
+)
 from apple_music_organizer.playlists.sync_interface import DisabledPlaylistManager
 from apple_music_organizer.processing.genre_mapping import load_genre_mapping
 from apple_music_organizer.storage.json_store import (
     load_album_cache,
     load_collection_export,
+    load_playlist_selection,
     save_album_cache,
     save_collection_export,
+    save_playlist_selection,
 )
 
 
@@ -133,9 +141,55 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional broad genre mapping JSON path (default: config/genre_mapping.json).",
     )
 
+    select_parser = subparsers.add_parser(
+        "select",
+        help="Interactively search and choose which artist/genre playlists to propose.",
+    )
+    select_parser.add_argument(
+        "--input",
+        type=Path,
+        default=None,
+        help="Optional normalized favorites JSON path (default: data/normalized_favorites.json).",
+    )
+    select_parser.add_argument(
+        "--mapping",
+        type=Path,
+        default=None,
+        help="Optional broad genre mapping JSON path (default: config/genre_mapping.json).",
+    )
+    select_parser.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="Optional selection JSON path (default: data/playlist_selection.json).",
+    )
+    select_parser.add_argument(
+        "--artist",
+        action="append",
+        default=[],
+        help="Select an artist explicitly (repeatable; skips interactive prompt with --confirm).",
+    )
+    select_parser.add_argument(
+        "--exact-genre",
+        action="append",
+        default=[],
+        help="Select an exact genre explicitly (repeatable).",
+    )
+    select_parser.add_argument(
+        "--broad-genre",
+        action="append",
+        default=[],
+        help="Select a broad genre explicitly (repeatable).",
+    )
+    select_parser.add_argument(
+        "--confirm",
+        action="store_true",
+        help="Explicitly confirm non-interactive --artist/--exact-genre/--broad-genre selections.",
+    )
+
     preview_parser = subparsers.add_parser(
         "preview",
-        help="Generate read-only dry-run reports and proposed AMO playlists.",
+        help="Generate read-only dry-run reports (pass --selection to filter to user choices).",
     )
     preview_parser.add_argument(
         "--input",
@@ -148,6 +202,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Optional broad genre mapping JSON path (default: config/genre_mapping.json).",
+    )
+    preview_parser.add_argument(
+        "--selection",
+        type=Path,
+        default=None,
+        help="Optional user selection JSON (filters preview strictly to selected playlists).",
     )
 
     demo_parser = subparsers.add_parser(
@@ -340,11 +400,89 @@ def _run_group(
     return 0
 
 
+def _run_select(
+    config: AppConfig,
+    *,
+    input_path: Path | None,
+    mapping_path: Path | None,
+    output_path: Path | None,
+    artists: Sequence[str],
+    exact_genres: Sequence[str],
+    broad_genres: Sequence[str],
+    confirm_flag: bool,
+) -> int:
+    source_file = input_path or config.favorites_normalized_path
+    map_file = mapping_path or config.genre_mapping_path
+    selection_file = output_path or config.playlist_selection_path
+
+    if not source_file.exists():
+        print(
+            f"Error: input file not found: {source_file}\n"
+            "Run 'amo extract' first, or pass --input fixtures/synthetic/sample_favorites.json.",
+            file=sys.stderr,
+        )
+        return 2
+    if not map_file.exists():
+        print(f"Error: genre mapping file not found: {map_file}", file=sys.stderr)
+        return 2
+
+    export = load_collection_export(source_file)
+    mapping = load_genre_mapping(map_file)
+    plan = build_organization_plan(
+        export.songs,
+        mapping,
+        source_track_count=export.stats.unique_track_count or len(export.songs),
+    )
+    songs_by_key = {song.canonical_key: song for song in export.songs}
+
+    has_cli_flags = bool(artists or exact_genres or broad_genres)
+    if has_cli_flags:
+        selection, missing = resolve_selection_from_names(
+            plan,
+            artist_names=artists,
+            exact_genre_names=exact_genres,
+            broad_genre_names=broad_genres,
+            confirmed=confirm_flag,
+        )
+        missing_any = any(missing.values())
+        if missing_any:
+            for category, labels in missing.items():
+                if labels:
+                    print(
+                        f"Warning: {category} not found in extracted data: {', '.join(labels)}",
+                        file=sys.stderr,
+                    )
+        filtered_plan, _ = filter_organization_plan(plan, selection)
+        print(render_selection_preview(filtered_plan, songs_by_key))
+        if not confirm_flag:
+            print(
+                "\nSelection not saved. Pass --confirm to save explicitly, "
+                "or omit flags to use the interactive selector.",
+                file=sys.stderr,
+            )
+            return 2
+        if selection.total_selected == 0:
+            print("Error: no matching playlists selected; nothing saved.", file=sys.stderr)
+            return 2
+        saved = save_playlist_selection(selection_file, selection)
+        print(f"\nSaved confirmed selection ({selection.total_selected} playlist(s)) to: {saved}")
+        return 0
+
+    existing = load_playlist_selection(selection_file) if selection_file.exists() else None
+    chosen = run_interactive_selection(plan, export.songs, initial_selection=existing)
+    if chosen is None:
+        return 1
+    saved = save_playlist_selection(selection_file, chosen)
+    print(f"\nSaved confirmed selection ({chosen.total_selected} playlist(s)) to: {saved}")
+    return 0
+
+
 def _run_preview(
     config: AppConfig,
     *,
     input_path: Path | None,
     mapping_path: Path | None,
+    selection_path: Path | None,
 ) -> int:
     source_file = input_path or config.favorites_normalized_path
     map_file = mapping_path or config.genre_mapping_path
@@ -366,8 +504,36 @@ def _run_preview(
         mapping,
         source_track_count=export.stats.unique_track_count or len(export.songs),
     )
-    outputs = write_preview_outputs(plan, config=config, stats=export.stats)
-    print(render_dry_run_summary(plan, stats=export.stats))
+
+    selection_applied = False
+    if selection_path is not None:
+        if not selection_path.exists():
+            print(f"Error: selection file not found: {selection_path}", file=sys.stderr)
+            return 2
+        selection = load_playlist_selection(selection_path)
+        plan, missing = filter_organization_plan(plan, selection)
+        selection_applied = True
+        for category, labels in missing.items():
+            if labels:
+                print(
+                    f"Warning: previously selected {category} not found in current data: "
+                    f"{', '.join(labels)}",
+                    file=sys.stderr,
+                )
+
+    outputs = write_preview_outputs(
+        plan,
+        config=config,
+        stats=export.stats,
+        selection_applied=selection_applied,
+    )
+    print(
+        render_dry_run_summary(
+            plan,
+            stats=export.stats,
+            selection_applied=selection_applied,
+        )
+    )
     print("\nWritten read-only outputs:")
     for key, path in outputs.items():
         print(f"  - {key}: {path}")
@@ -426,8 +592,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "group":
         return _run_group(config, input_path=args.input, mapping_path=args.mapping)
 
+    if args.command == "select":
+        return _run_select(
+            config,
+            input_path=args.input,
+            mapping_path=args.mapping,
+            output_path=args.output,
+            artists=args.artist,
+            exact_genres=args.exact_genre,
+            broad_genres=args.broad_genre,
+            confirm_flag=args.confirm,
+        )
+
     if args.command == "preview":
-        return _run_preview(config, input_path=args.input, mapping_path=args.mapping)
+        return _run_preview(
+            config,
+            input_path=args.input,
+            mapping_path=args.mapping,
+            selection_path=args.selection,
+        )
 
     if args.command == "demo":
         return _run_demo(config, output_dir=args.output_dir)

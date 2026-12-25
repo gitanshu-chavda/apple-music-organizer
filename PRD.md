@@ -32,12 +32,10 @@ The user wants to keep using Apple's Favourite Songs mechanism as the source of 
 ## 3. Goals
 
 - Read only songs that are currently in Apple Music Favourite Songs.
-- Create one generated playlist per credited artist.
-- Put a collaboration in every credited artist's playlist.
-- Create one generated playlist per exact genre value found in metadata.
-- Create broad genre playlists using a user-editable mapping.
-- Put songs with multiple genres in every applicable exact and broad genre playlist.
-- Synchronize generated playlists on repeated runs.
+- Organize discovered artists and genres in an interactive, searchable selector so the user explicitly chooses which playlists to create.
+- Never automatically create playlists for every discovered artist or genre.
+- Include collaborations in every credited artist's playlist when that artist is selected (without creating unselected artists' playlists).
+- Synchronize only user-selected, AMO-owned generated playlists on repeated runs.
 - Detect newly favourited and unfavourited songs.
 - Prevent duplicate playlist creation and duplicate track entries.
 - Provide a dry-run preview and report before making changes.
@@ -65,9 +63,10 @@ These decisions are requirements, not open questions:
 | Area | Decision |
 |---|---|
 | Source | Apple Music automatically maintained Favourite Songs collection |
-| Artist organization | Create a playlist for every credited artist |
-| Multiple artists | Add the track to every credited artist's playlist |
-| Genre organization | Both exact genres and broad genre categories |
+| Artist organization | Interactive, searchable user selection; create playlists ONLY for explicitly selected artists |
+| Multiple artists | Include the track in every selected credited artist's playlist; never create playlists for unselected artists |
+| Genre organization | Both exact and broad genres via explicit user selection; never auto-create every genre playlist |
+| Confirmation rule | Final preview of selected playlist names, song counts, and explicit confirmation before any future write |
 | Multiple genres | Add the track to every applicable genre playlist |
 | Missing genre | Put it in a clearly named `Unknown Genre` playlist or report it, according to configured policy |
 | Original collection | Never modify it |
@@ -87,10 +86,11 @@ These decisions are requirements, not open questions:
 5. As a user, I can see all credited artists associated with each track.
 6. As a user, I can see all exact genre values available for each track.
 7. As a user, I can edit the exact-to-broad genre mapping.
-8. As a user, I can preview which playlists and tracks would be created, added or removed.
-9. As a user, I can create/update only AMO-owned playlists.
-10. As a user, I can rerun synchronization without generating duplicates.
-11. As a user, I can see a report of successes, skipped tracks, missing metadata and failures.
+8. As a user, I can search discovered artists, exact genres, and broad genres, inspect song counts and track lists, select or deselect items, and confirm ONLY the playlists I want created.
+9. As a user, I can preview which selected playlists and tracks would be created, added or removed.
+10. As a user, I can create/update only explicitly selected, AMO-owned playlists.
+11. As a user, I can rerun synchronization without generating duplicates.
+12. As a user, I can see a report of successes, skipped tracks, missing metadata and failures.
 
 ## 7. Functional requirements
 
@@ -168,14 +168,24 @@ Do not rely on a single `locator('[role="row"]')` selector without inspecting th
 - A song may appear in multiple exact and broad genre playlists.
 - Do not infer genre from artist or title by default.
 
-### FR-7: Playlist naming and ownership
+### FR-7: User-selected playlist creation, naming and ownership
 
 Generated names:
 - `AMO - Artist - <Artist Name>`
 - `AMO - Genre - <Exact Genre>`
 - `AMO - Broad Genre - <Broad Category>`
 
-Maintain a local manifest containing playlist name, Apple playlist identifier if exposed, creation status, and last successful sync.
+Intended 8-step user workflow:
+1. Scan Favourite Songs.
+2. Extract artists and genres.
+3. Display available artists, exact genres, and broad genres in a searchable interface with matching song counts.
+4. User selects and/or deselects desired artists and genres (never auto-create all discovered groups).
+5. Show selected playlist names, song counts, and per-playlist song previews.
+6. Generate a dry-run preview scoped to the selected playlists (unselected artists/genres must never appear in the creation plan).
+7. Obtain explicit confirmation before any future playlist-writing operation.
+8. Create only the selected, manifest-tracked playlists when a supported write mechanism is available.
+
+Maintain a local selection record (`data/playlist_selection.json`) and a local manifest containing playlist name, Apple playlist identifier if exposed, creation status, and last successful sync.
 
 Never modify a playlist solely because its name begins with `AMO -`. Confirm ownership using a stable playlist ID recorded by this application. If IDs are unavailable, require manual user confirmation and use a conservative fallback. Never overwrite a same-named playlist of uncertain ownership.
 
@@ -303,11 +313,12 @@ The project is ready for its first safe release when:
 6. Exact genre grouping works for all extracted genres.
 7. Broad genre grouping follows the editable mapping.
 8. Unit tests cover multi-artist, multi-genre, missing metadata and duplicate cases.
-9. Dry-run preview accurately describes planned changes.
-10. No playlist is modified without `--apply` and confirmation.
-11. Only manifest-owned playlists are updated.
-12. Repeated dry-runs on unchanged data produce no proposed changes after a successful sync.
-13. The original Favourite Songs collection and unrelated playlists remain untouched.
+9. User can search, preview songs, select/deselect artists and exact/broad genres, and persist an explicit playlist selection (`data/playlist_selection.json`).
+10. Dry-run preview accurately describes ONLY the user-selected playlists (unselected artists/genres are excluded).
+11. No playlist is modified without explicit selection, `--apply`, and confirmation.
+12. Only selected, manifest-owned playlists are updated.
+13. Repeated dry-runs on unchanged data produce no proposed changes after a successful sync.
+14. The original Favourite Songs collection and unrelated playlists remain untouched.
 
 ## 13. Delivery expectations
 

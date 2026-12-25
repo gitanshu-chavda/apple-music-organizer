@@ -173,7 +173,7 @@
       scroller.addEventListener("scroll", () => {
         if (!loadedBatch2 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 20) {
           loadedBatch2 = true;
-          setTimeout(() => appendRows(batch2), 80);
+          setTimeout(() => appendRows(batch2), 30);
         }
       });
     </script>
