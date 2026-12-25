@@ -1,6 +1,6 @@
 # Apple Music Favourite Songs Organizer (AMO)
 
-> **Project status:** Phases 0–3 implemented (read-only extraction, optional album genre enrichment, artist/genre grouping, dry-run preview, and offline synthetic demo). **Playlist creation/mutation is explicitly disabled** because Phase 0 verified those controls were unavailable in the inspected Apple Music Web Player session.
+> **Project status:** Phases 0–4 implemented and verified live against Apple Music Web Player (`--browser chrome --storefront <code>`). Phase 5 (`--remove-stale`) is not implemented yet.
 
 A safe, local-first Python CLI tool that reads your Apple Music **Favourite Songs** collection through the official web player (using visible Playwright automation and manual sign-in), optionally enriches multi-genre metadata from public album pages, and produces dry-run playlist plans organized by:
 
@@ -32,10 +32,11 @@ AMO is built around a strict safety contract: **no passwords, 2FA codes, cookie 
 
 ## Known Limitations (Verified in Phase 0)
 
+- **Browser & storefront requirement:** Bundled Playwright Chromium lacks Widevine DRM, and opening `/library/playlist/...` without a region code can land on a preview-only storefront (e.g., `/us/` vs. `/in/`). Pass `--browser chrome --storefront <code>` (or `--browser msedge`) so full playback and playlist menus load.
 - **No displayed total song count:** Apple Music Web Player does not show a total track count on Favourite Songs, so extracted completeness cannot be independently cross-checked against a visible Apple total.
-- **Album links omitted after batch 1:** In the live Phase 0 probe, tracks past the first ~100 rows omitted direct `/album/` links in the tracklist (requiring a 2-hop `song -> album` lookup during `--fetch-genres`, cached by album catalog ID).
-- **Unlinked tracks:** Some rows lack song/artist/album catalog links entirely. These are kept with conservative composite keys and flagged `weak_identity` + `ambiguous_artists` rather than silently merged or split.
-- **Playlist mutations disabled:** In the inspected Apple Music Web Player session, `New Playlist` and `Add to Playlist` did not appear (tracks showed `PREVIEW` badges and menus contained only `View Credits`, `Share`, `Copy Link`, `Copy Embed Code`). `amo sync` explicitly refuses to run and never pretends mutations succeeded.
+- **Album links omitted after batch 1:** Tracks past the first ~100 rows omit direct `/album/` links in the tracklist; `--fetch-genres` resolves them via a 2-hop `song -> album` lookup cached strictly by album catalog ID.
+- **Unlinked tracks:** Some rows lack song/artist/album catalog links entirely. These are kept with conservative composite keys and flagged `weak_identity` + `ambiguous_artists` (skipped safely during `amo sync --apply` rather than guessed).
+- **Stale track removal not yet implemented:** `amo sync --apply` only creates playlists and adds missing tracks. `--remove-stale` is planned for Phase 5.
 
 ## Safety & Privacy Design
 
@@ -60,11 +61,13 @@ src/apple_music_organizer/
 ├── cli.py                            # CLI (connect, extract, group, preview, demo, sync, version)
 ├── models/
 │   ├── song.py                       # ArtistCredit, AlbumMetadata, Song, CollectionExport
-│   └── groups.py                     # PlaylistProposal, UnmappedGenreEntry, OrganizationPlan
+│   ├── groups.py                     # PlaylistProposal, UnmappedGenreEntry, OrganizationPlan
+│   └── selection.py                  # PlaylistSelection, SelectionCandidate, SelectionCategory
 ├── storage/
-│   └── json_store.py                 # Atomic JSON/CSV/text writers & album cache loader
+│   ├── json_store.py                 # Atomic JSON/CSV/text writers & album cache loader
+│   └── manifest.py                   # SyncManifest ownership tracking (stable p.<id>)
 ├── browser/
-│   └── session.py                    # Visible persistent Playwright session manager
+│   └── session.py                    # Visible persistent Playwright session (Widevine Chrome/Edge support)
 ├── extraction/
 │   ├── selectors.py                  # Verified Phase 0 selectors & probe roles
 │   ├── dom_probe.py                  # Read-only DOM feasibility probe
@@ -76,7 +79,9 @@ src/apple_music_organizer/
 │   ├── genre_mapping.py              # Editable mapping loader & matcher
 │   └── genre_grouper.py              # Exact & broad genre grouping + unmapped reporting
 └── playlists/
+    ├── selection.py                  # Simple artist picker (default) & --advanced selector
     ├── preview.py                    # Dry-run planner, CSV/JSON exports, Markdown summary
+    ├── playlist_creator.py           # Phase 4 manifest-gated playlist creation & track adds
     └── sync_interface.py             # PlaylistManager protocol & DisabledPlaylistManager
 ```
 

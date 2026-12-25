@@ -134,7 +134,7 @@ def test_demo_command_runs_offline_and_writes_outputs(
     assert exit_code == 0
     assert "AMO - Artist - Aria Vance" in captured.out
     assert "AMO - Genre - Unknown Genre" in captured.out
-    assert "Disabled (read-only)" in captured.out
+    assert "Dry-run preview only" in captured.out
 
     assert (tmp_path / "data" / "artist_groups.json").exists()
     assert (tmp_path / "data" / "exact_genre_groups.json").exists()

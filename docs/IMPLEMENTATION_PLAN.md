@@ -14,7 +14,7 @@ This plan aligns the **PRD** (`PRD.md`) and **working rules** (`AGENTS.md`) with
 
 ---
 
-## Phase 0 — Feasibility Spike & Portfolio Foundation *(Current)*
+## Phase 0 — Feasibility Spike & Portfolio Foundation *(Completed — GO with Chrome + Storefront)*
 
 **Goal:** Establish a reproducible, tested, Git-initialized project foundation and verify what Apple Music's visible web UI genuinely exposes.
 
@@ -65,24 +65,24 @@ Deliverables:
 
 Deliverables:
 - `models/selection.py` (`PlaylistSelection`, `SelectionCandidate`, `SelectionCategory`).
-- `playlists/selection.py` (interactive searchable artist/exact-genre/broad-genre selector, song preview, select/deselect, explicit confirmation, strict exclusion of unselected groups).
+- `playlists/selection.py` (simple numbered artist picker by default — selected-artists-only, genres opt-in via `--advanced` / explicit flags; strict exclusion of unselected groups).
 - `playlists/preview.py` (`AMO - Artist - ...`, `AMO - Genre - ...`, `AMO - Broad Genre - ...`, selected-only vs. discovery inventory banner).
-- `playlists/sync_interface.py` (`PlaylistManager` protocol + `DisabledPlaylistManager` reflecting Phase 0 UI limitation).
-- CLI commands: `amo select`, `amo preview [--selection ...]`, `amo demo`, and explicitly disabled `amo sync`.
+- `playlists/sync_interface.py` (`PlaylistManager` protocol + `DisabledPlaylistManager` safety stub).
+- CLI commands: `amo select`, `amo preview [--selection ...]`, `amo demo`.
 - Synthetic demo dataset (`fixtures/synthetic/sample_favorites.json`).
 - Unit & end-to-end offline integration tests.
-- Commit checkpoints: `feat: implement Phases 1-3 read-only extraction, grouping, and dry-run preview`, `feat: add searchable user-selected playlist workflow`
+- Commit checkpoints: `feat: implement Phases 1-3 read-only extraction, grouping, and dry-run preview`, `feat: add searchable user-selected playlist workflow`, `feat: default amo select to selected-artists-only (genres opt-in)`
 
 ---
 
-## Phase 4 — Playlist Ownership & Safe Creation *(BLOCKED — Phase 0 Web UI NO-GO)*
+## Phase 4 — Playlist Ownership & Safe Creation *(Implemented & Verified Live)*
 
 Deliverables:
-- `storage/manifest.py` (records stable playlist IDs and sync metadata).
-- `playlists/playlist_creator.py` (visible UI actions, post-action verification, conflict abort, bounded retries).
-- Explicit `--apply` flag + interactive confirmation prompt.
-- Ownership mismatch and mocked-page integration tests.
-- Commit checkpoint: `feat: implement manifest-verified playlist creation`
+- `storage/manifest.py` (records stable `p.<id>` ownership and verified track IDs in `data/sync_manifest.json`).
+- `playlists/playlist_creator.py` (verified Chrome `/in/` UI flow, Widevine component flags + `--storefront`, one-time preload, exact submenu button targeting, reload-after-create submenu refresh, per-track manifest checkpointing, conflict abort, bounded retries, post-action verification).
+- Dry-run-by-default `amo sync`; mutations require confirmed selection, `--apply`, and interactive `[y/N]` prompt.
+- Unit tests for manifest ownership, conflict refusal, idempotency, weak-ID skipping, and CSV reporting.
+- Commit checkpoints: `feat: implement Phase 4 manifest-gated playlist creation and dry-run sync`, `fix: reload Favourite Songs after playlist create to refresh submenu cache`
 
 ---
 

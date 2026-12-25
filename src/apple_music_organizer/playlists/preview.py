@@ -216,8 +216,9 @@ def render_dry_run_summary(
         [
             "## Playlist Mutation Status",
             "",
-            "- **Disabled (read-only).** Phase 0 found `New Playlist` and `Add to Playlist` "
-            "unavailable in the inspected Apple Music Web Player session.",
+            "- **Dry-run preview only.** No Apple Music playlists were modified by this command. "
+            "Use `amo --browser chrome --storefront <code> sync --apply` after confirming "
+            "your selection to create or update AMO-owned playlists (`--remove-stale` is Phase 5).",
             "",
         ]
     )
