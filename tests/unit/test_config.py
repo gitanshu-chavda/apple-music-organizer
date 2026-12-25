@@ -20,3 +20,9 @@ def test_app_config_is_immutable(tmp_path: Path) -> None:
     config = AppConfig(project_root=tmp_path)
     assert config.sample_size == 5
     assert config.navigation_timeout_ms == 30_000
+
+
+def test_load_config_isolates_profile_dir_per_browser_channel(tmp_path: Path) -> None:
+    chrome_cfg = load_config(tmp_path, browser_channel="chrome")
+    assert chrome_cfg.browser_channel == "chrome"
+    assert chrome_cfg.browser_profile_dir == tmp_path.resolve() / "browser_profile_chrome"

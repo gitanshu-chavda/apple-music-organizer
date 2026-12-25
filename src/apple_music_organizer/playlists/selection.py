@@ -20,10 +20,6 @@ from apple_music_organizer.models.selection import (
     SelectionCategory,
 )
 from apple_music_organizer.models.song import SCHEMA_VERSION, Song
-from apple_music_organizer.processing.genre_grouper import (
-    UNKNOWN_GENRE_LABEL,
-    effective_exact_genres,
-)
 from apple_music_organizer.processing.normalize import normalize_key, normalize_text
 
 InputFn = Callable[[str], str]
@@ -226,47 +222,22 @@ def build_artist_and_genre_selection(
     *,
     confirmed: bool = False,
 ) -> PlaylistSelection:
-    """Given chosen artist(s), automatically include their exact and broad genres.
+    """Apply the user-confirmed playlist rule:
 
-    - Artist playlists: ONLY the selected artist(s) (never unselected collaborators).
-    - Exact & broad genre playlists: automatically derived from songs belonging to
-      the selected artist(s) using the already-computed ``plan`` groups.
+    - Artist playlists: ONE separate playlist per explicitly selected artist
+      (never unselected collaborators).
+    - Genre playlists: ALL exact Apple Music genres across ALL Favourite Songs
+      (no broad mapped genres by default).
     """
     chosen_artists, _ = _resolve_canonical_labels(plan.artist_groups, artist_labels)
-    chosen_artist_keys = {normalize_key(label) for label in chosen_artists}
-    if not chosen_artist_keys:
+    if not chosen_artists:
         return build_selection(confirmed=confirmed)
 
-    # Collect track keys belonging to the selected artist(s).
-    selected_track_keys: set[str] = set()
-    for proposal in plan.artist_groups:
-        if normalize_key(proposal.label) in chosen_artist_keys:
-            selected_track_keys.update(proposal.track_keys)
-
-    # Collect exact genres from those songs (preserving plan's canonical labels).
-    exact_by_key = {normalize_key(p.label): p.label for p in plan.exact_genre_groups}
-    exact_labels: list[str] = []
-    for song in songs:
-        if song.canonical_key not in selected_track_keys:
-            continue
-        for genre in effective_exact_genres(song):
-            g_key = normalize_key(genre)
-            if g_key in exact_by_key:
-                exact_labels.append(exact_by_key[g_key])
-            elif g_key == normalize_key(UNKNOWN_GENRE_LABEL):
-                exact_labels.append(UNKNOWN_GENRE_LABEL)
-
-    # Collect broad genre playlists that contain at least one selected song.
-    broad_labels = [
-        proposal.label
-        for proposal in plan.broad_genre_groups
-        if any(track_key in selected_track_keys for track_key in proposal.track_keys)
-    ]
-
+    all_exact_genres = tuple(proposal.label for proposal in plan.exact_genre_groups)
     return build_selection(
         selected_artists=chosen_artists,
-        selected_exact_genres=exact_labels,
-        selected_broad_genres=broad_labels,
+        selected_exact_genres=all_exact_genres,
+        selected_broad_genres=(),
         confirmed=confirmed,
     )
 
@@ -296,8 +267,8 @@ def run_simple_artist_selection(
 
     output_fn("=== Select Artist(s) (Read-Only) ===")
     output_fn(
-        "Pick an artist and AMO will automatically separate their songs into "
-        "artist, exact genre, and broad genre playlists."
+        "Pick artist(s) for separate artist playlists. AMO will also include "
+        "exact Apple Music genre playlists across ALL Favourite Songs."
     )
 
     while True:
@@ -349,7 +320,7 @@ def run_simple_artist_selection(
         if picked_labels:
             draft = build_artist_and_genre_selection(plan, songs, picked_labels, confirmed=True)
             filtered, _ = filter_organization_plan(plan, draft)
-            output_fn("\n=== Auto-Grouped Preview (Artist + Exact & Broad Genres) ===")
+            output_fn("\n=== Preview (Selected Artists + All Exact Genres) ===")
             output_fn(render_selection_preview(filtered, songs_by_key))
             try:
                 confirm = input_fn("\nSave this selection locally? [y/N]: ").strip().casefold()

@@ -26,10 +26,13 @@ class AppConfig:
     apple_music_url: str = APPLE_MUSIC_URL
     navigation_timeout_ms: int = DEFAULT_NAVIGATION_TIMEOUT_MS
     sample_size: int = DEFAULT_SAMPLE_SIZE
+    browser_channel: str | None = None
 
     @property
     def browser_profile_dir(self) -> Path:
         """Directory holding the local persistent Playwright browser profile."""
+        if self.browser_channel:
+            return self.project_root / f"browser_profile_{self.browser_channel}"
         return self.project_root / "browser_profile"
 
     @property
@@ -118,7 +121,11 @@ class AppConfig:
         return self.project_root / "fixtures" / "synthetic" / "sample_favorites.json"
 
 
-def load_config(project_root: Path | None = None) -> AppConfig:
+def load_config(
+    project_root: Path | None = None,
+    *,
+    browser_channel: str | None = None,
+) -> AppConfig:
     """Build an ``AppConfig`` anchored at ``project_root`` or the current directory."""
     resolved_root = (project_root or Path.cwd()).resolve()
-    return AppConfig(project_root=resolved_root)
+    return AppConfig(project_root=resolved_root, browser_channel=browser_channel)

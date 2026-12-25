@@ -63,6 +63,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional project root directory (defaults to current working directory).",
     )
+    parser.add_argument(
+        "--browser",
+        choices=("chromium", "chrome", "msedge"),
+        default="chromium",
+        help=(
+            "Browser engine for visible sessions. Use 'chrome' or 'msedge' for Widevine DRM "
+            "support on Apple Music Web Player (default: chromium)."
+        ),
+    )
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -602,7 +611,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point returning a POSIX-style exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
-    config = load_config(args.root)
+    channel = None if args.browser == "chromium" else args.browser
+    config = load_config(args.root, browser_channel=channel)
 
     if args.command == "version":
         print(f"apple-music-organizer {__version__}")

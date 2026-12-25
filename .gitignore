@@ -19,6 +19,7 @@ htmlcov/
 
 # Playwright & browser session (NEVER commit authentication state)
 browser_profile/
+browser_profile_*/
 playwright-report/
 test-results/
 

@@ -49,12 +49,16 @@ class BrowserSession:
         profile_dir = self._config.browser_profile_dir
         profile_dir.mkdir(parents=True, exist_ok=True)
 
+        launch_kwargs: dict[str, Any] = {
+            "user_data_dir": str(profile_dir),
+            "headless": self._headless,
+            "viewport": {"width": 1440, "height": 900},
+        }
+        if self._config.browser_channel:
+            launch_kwargs["channel"] = self._config.browser_channel
+
         with sync_playwright() as playwright:
-            context: BrowserContext = playwright.chromium.launch_persistent_context(
-                user_data_dir=str(profile_dir),
-                headless=self._headless,
-                viewport={"width": 1440, "height": 900},
-            )
+            context: BrowserContext = playwright.chromium.launch_persistent_context(**launch_kwargs)
             try:
                 context.set_default_timeout(self._config.navigation_timeout_ms)
                 page: Page = context.pages[0] if context.pages else context.new_page()

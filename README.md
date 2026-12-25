@@ -131,14 +131,19 @@ amo extract --fetch-genres --max-albums 25
 # 3. Group extracted tracks into discovery JSON + unmapped CSV
 amo group
 
-# 4. Pick artist(s) from a simple numbered list — AMO auto-separates their songs by artist + genre
+# 4. Pick artist(s) from a simple numbered list:
+#    - creates ONE separate playlist per selected artist (AMO - Artist - <Artist>)
+#    - includes ALL exact Apple Music genre playlists across ALL Favourite Songs
 amo select
 
-# (Or test offline with synthetic sample data; add --advanced for manual genre-by-genre picking)
+# (Or test offline with synthetic sample data; add --advanced for manual exact/broad genre picking)
 amo select --input fixtures/synthetic/sample_favorites.json --output reports/demo_selection.json
 
 # (Or pass artist name directly in one line)
 amo select --artist "Aria Vance" --confirm
+
+# (Tip: pass --browser chrome or --browser msedge to use installed browser with Widevine DRM)
+amo --browser chrome connect --write-report
 
 # 5. Generate dry-run preview reports strictly for your confirmed selection
 amo preview --selection data/playlist_selection.json
