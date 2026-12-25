@@ -299,24 +299,33 @@ def _resolve_album_from_song_page(
     delay_ms: int,
 ) -> tuple[str | None, str | None]:
     tab.goto(song_url, wait_until="domcontentloaded", timeout=page_timeout_ms)
-    # Wait for SPA hydration of the album link instead of a blind short sleep.
-    wait_timeout = min(page_timeout_ms, 8_000)
-    if hasattr(tab, "locator"):
-        with suppress(Exception):
-            tab.locator(SONG_PAGE_ALBUM_LINK_SELECTOR).first.wait_for(
-                state="attached",
-                timeout=wait_timeout,
-            )
-    elif delay_ms:
-        tab.wait_for_timeout(delay_ms)
-    raw_href: str | None = tab.evaluate(
-        """(sel) => {
-          const el = document.querySelector(sel);
-          if (!el) return null;
-          return el.getAttribute("href") || null;
-        }""",
-        SONG_PAGE_ALBUM_LINK_SELECTOR,
-    )
+    wait_timeout = min(page_timeout_ms, 10_000)
+    raw_href: str | None = None
+    # Two bounded attempts avoid reading empty hrefs or slow SPA hydration on /song/ pages.
+    for attempt in range(2):
+        if hasattr(tab, "locator"):
+            with suppress(Exception):
+                tab.locator(SONG_PAGE_ALBUM_LINK_SELECTOR).first.wait_for(
+                    state="attached",
+                    timeout=wait_timeout if attempt == 0 else 3_000,
+                )
+        elif delay_ms:
+            tab.wait_for_timeout(delay_ms)
+        raw_href = tab.evaluate(
+            """(sel) => {
+              const el = document.querySelector(sel);
+              if (!el) return null;
+              const direct = el.getAttribute("href");
+              if (direct) return direct;
+              const nested = el.querySelector && el.querySelector("a[href]");
+              return nested ? nested.getAttribute("href") : null;
+            }""",
+            SONG_PAGE_ALBUM_LINK_SELECTOR,
+        )
+        if raw_href:
+            break
+        if hasattr(tab, "wait_for_timeout"):
+            tab.wait_for_timeout(1500)
     if not raw_href:
         return None, None
     resolved = urljoin(str(tab.url), raw_href)
