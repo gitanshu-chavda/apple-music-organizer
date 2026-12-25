@@ -134,7 +134,7 @@ amo group
 
 # 4. Pick artist(s) from a simple numbered list:
 #    - creates ONE separate playlist per selected artist (AMO - Artist - <Artist>)
-#    - includes ALL exact Apple Music genre playlists across ALL Favourite Songs
+#    - no genre playlists are included by default (genres remain opt-in via --advanced)
 amo select
 
 # (Or test offline with synthetic sample data; add --advanced for manual exact/broad genre picking)

@@ -65,7 +65,7 @@ These decisions are requirements, not open questions:
 | Source | Apple Music automatically maintained Favourite Songs collection |
 | Artist organization | Interactive, searchable user selection; ONE separate playlist per explicitly selected artist |
 | Multiple artists | Include the track in every selected credited artist's playlist; never create playlists for unselected artists |
-| Genre organization | Exact Apple Music genres across ALL Favourite Songs by default (broad mapped genres opt-in via `--advanced`) |
+| Genre organization | Optional via `--advanced` / explicit `--exact-genre` or `--broad-genre` flags (default `amo select` is selected-artists-only) |
 | Confirmation rule | Final preview of selected playlist names, song counts, and explicit confirmation before any future write |
 | Multiple genres | Add the track to every applicable genre playlist |
 | Missing genre | Put it in a clearly named `Unknown Genre` playlist or report it, according to configured policy |

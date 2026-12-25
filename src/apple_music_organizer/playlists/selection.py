@@ -226,17 +226,16 @@ def build_artist_and_genre_selection(
 
     - Artist playlists: ONE separate playlist per explicitly selected artist
       (never unselected collaborators).
-    - Genre playlists: ALL exact Apple Music genres across ALL Favourite Songs
-      (no broad mapped genres by default).
+    - Genre playlists: none by default (exact/broad genres remain opt-in via
+      ``--advanced`` or explicit ``--exact-genre`` / ``--broad-genre`` flags).
     """
     chosen_artists, _ = _resolve_canonical_labels(plan.artist_groups, artist_labels)
     if not chosen_artists:
         return build_selection(confirmed=confirmed)
 
-    all_exact_genres = tuple(proposal.label for proposal in plan.exact_genre_groups)
     return build_selection(
         selected_artists=chosen_artists,
-        selected_exact_genres=all_exact_genres,
+        selected_exact_genres=(),
         selected_broad_genres=(),
         confirmed=confirmed,
     )
@@ -267,8 +266,8 @@ def run_simple_artist_selection(
 
     output_fn("=== Select Artist(s) (Read-Only) ===")
     output_fn(
-        "Pick artist(s) for separate artist playlists. AMO will also include "
-        "exact Apple Music genre playlists across ALL Favourite Songs."
+        "Pick artist(s) to create ONE separate playlist per selected artist "
+        "(no genre playlists are added by default)."
     )
 
     while True:
@@ -320,7 +319,7 @@ def run_simple_artist_selection(
         if picked_labels:
             draft = build_artist_and_genre_selection(plan, songs, picked_labels, confirmed=True)
             filtered, _ = filter_organization_plan(plan, draft)
-            output_fn("\n=== Preview (Selected Artists + All Exact Genres) ===")
+            output_fn("\n=== Preview (Selected Artists Only) ===")
             output_fn(render_selection_preview(filtered, songs_by_key))
             try:
                 confirm = input_fn("\nSave this selection locally? [y/N]: ").strip().casefold()
