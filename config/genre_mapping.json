@@ -1,0 +1,14 @@
+{
+  "Dance Pop": ["Pop"],
+  "Electropop": ["Electronic"],
+  "Alternative Rock": ["Rock"],
+  "Hard Rock": ["Rock"],
+  "Indie Rock": ["Rock"],
+  "Trap": ["Hip-Hop"],
+  "Rap": ["Hip-Hop"],
+  "Contemporary R&B": ["R&B"],
+  "Bollywood": ["Indian Music"],
+  "Indian Pop": ["Indian Music"],
+  "Indian Classical": ["Classical"],
+  "Film Scores": ["Soundtracks"]
+}

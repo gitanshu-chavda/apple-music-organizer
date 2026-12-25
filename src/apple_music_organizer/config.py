@@ -8,6 +8,7 @@ from pathlib import Path
 APPLE_MUSIC_URL = "https://music.apple.com/"
 DEFAULT_SAMPLE_SIZE = 5
 DEFAULT_NAVIGATION_TIMEOUT_MS = 30_000
+PLAYLIST_PREFIX = "AMO - "
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,9 +33,49 @@ class AppConfig:
         return self.project_root / "browser_profile"
 
     @property
+    def config_dir(self) -> Path:
+        """Directory holding user-editable configuration files."""
+        return self.project_root / "config"
+
+    @property
+    def genre_mapping_path(self) -> Path:
+        """Editable exact-to-broad genre mapping JSON path."""
+        return self.config_dir / "genre_mapping.json"
+
+    @property
     def data_dir(self) -> Path:
         """Directory holding local extracted JSON files (gitignored)."""
         return self.project_root / "data"
+
+    @property
+    def favorites_raw_path(self) -> Path:
+        """Raw read-only Favourite Songs extraction JSON."""
+        return self.data_dir / "favorites.json"
+
+    @property
+    def favorites_normalized_path(self) -> Path:
+        """Normalized Favourite Songs extraction JSON (post-enrichment if run)."""
+        return self.data_dir / "normalized_favorites.json"
+
+    @property
+    def album_cache_path(self) -> Path:
+        """Local album catalog ID -> genre metadata cache (gitignored)."""
+        return self.data_dir / "album_genre_cache.json"
+
+    @property
+    def artist_groups_path(self) -> Path:
+        """Grouped tracks keyed by credited artist playlist name."""
+        return self.data_dir / "artist_groups.json"
+
+    @property
+    def exact_genre_groups_path(self) -> Path:
+        """Grouped tracks keyed by exact genre playlist name."""
+        return self.data_dir / "exact_genre_groups.json"
+
+    @property
+    def broad_genre_groups_path(self) -> Path:
+        """Grouped tracks keyed by broad mapped genre playlist name."""
+        return self.data_dir / "broad_genre_groups.json"
 
     @property
     def reports_dir(self) -> Path:
@@ -45,6 +86,31 @@ class AppConfig:
     def feasibility_report_path(self) -> Path:
         """Default output path for the Phase 0 feasibility report."""
         return self.reports_dir / "feasibility.md"
+
+    @property
+    def preview_csv_path(self) -> Path:
+        """Dry-run organization preview CSV report."""
+        return self.reports_dir / "organization_preview.csv"
+
+    @property
+    def preview_summary_path(self) -> Path:
+        """Human-readable Markdown summary of the dry-run plan."""
+        return self.reports_dir / "dry_run_summary.md"
+
+    @property
+    def unmapped_genres_csv_path(self) -> Path:
+        """CSV listing exact genres without a broad mapping entry."""
+        return self.reports_dir / "unmapped_genres.csv"
+
+    @property
+    def extraction_issues_csv_path(self) -> Path:
+        """CSV listing weak-identity, ambiguous-artist, and missing-genre records."""
+        return self.reports_dir / "extraction_issues.csv"
+
+    @property
+    def synthetic_favorites_path(self) -> Path:
+        """Synthetic offline demo export committed for portfolio demonstrations."""
+        return self.project_root / "fixtures" / "synthetic" / "sample_favorites.json"
 
 
 def load_config(project_root: Path | None = None) -> AppConfig:

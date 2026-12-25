@@ -1,13 +1,29 @@
 """Centralized UI role and selector inventory.
 
-Phase 0 rule: DO NOT guess or hardcode production Apple Music selectors before
-inspecting the real, authenticated visible DOM. Entries here list generic
-accessibility roles queried solely during read-only feasibility probing.
+Selectors marked ``verified`` were confirmed during the live Phase 0 read-only
+probe against the official Apple Music web player (see local gitignored
+``reports/feasibility.md``).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+# Verified Phase 0 selectors (official Apple Music web player).
+SCROLL_CONTAINER_SELECTOR = 'div#scrollable-page[data-testid="main-section"]'
+TRACK_ROW_SELECTOR = '[data-testid="track-list-item"]'
+TRACK_TITLE_SELECTOR = '[data-testid="track-title"]'
+TRACK_ARTIST_TEXT_SELECTOR = (
+    '[data-testid="track-title-by-line"], [data-testid="track-column-secondary"]'
+)
+TRACK_ALBUM_TEXT_SELECTOR = '[data-testid="track-column-tertiary"]'
+TRACK_DURATION_SELECTOR = '[data-testid="track-duration"]'
+SONG_PAGE_ALBUM_LINK_SELECTOR = (
+    '[data-testid="song-subtitle-album-link"] a[href], '
+    'a[data-testid="song-subtitle-album-link"], '
+    'main a[href*="/album/"]'
+)
+ALBUM_HEADER_SELECTOR = '[data-testid="container-detail-header"], header'
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +63,57 @@ PROBE_ROLES: tuple[SelectorEntry, ...] = (
         query="a[href]",
         rationale="Identify visible artist/album/song/playlist link patterns (path prefixes only).",
         status="generic-probe",
+    ),
+)
+
+VERIFIED_SELECTORS: tuple[SelectorEntry, ...] = (
+    SelectorEntry(
+        name="scroll_container",
+        query=SCROLL_CONTAINER_SELECTOR,
+        rationale="Nested scrollable tracklist container identified in Phase 0 Investigation 3.",
+        status="verified",
+    ),
+    SelectorEntry(
+        name="track_row",
+        query=TRACK_ROW_SELECTOR,
+        rationale="Track row container holding visible metadata, links, and row controls.",
+        status="verified",
+    ),
+    SelectorEntry(
+        name="track_title",
+        query=TRACK_TITLE_SELECTOR,
+        rationale="Visible song title text present on both catalog-linked and unlinked rows.",
+        status="verified",
+    ),
+    SelectorEntry(
+        name="track_artist_text",
+        query=TRACK_ARTIST_TEXT_SELECTOR,
+        rationale="Visible artist column fallback when structured /artist/ links are absent.",
+        status="verified",
+    ),
+    SelectorEntry(
+        name="track_album_text",
+        query=TRACK_ALBUM_TEXT_SELECTOR,
+        rationale="Visible album text present even when /album/ links are omitted past row 100.",
+        status="verified",
+    ),
+    SelectorEntry(
+        name="track_duration",
+        query=TRACK_DURATION_SELECTOR,
+        rationale="Visible MM:SS / H:MM:SS track duration used in conservative composite keys.",
+        status="verified",
+    ),
+    SelectorEntry(
+        name="song_page_album_link",
+        query=SONG_PAGE_ALBUM_LINK_SELECTOR,
+        rationale="2-hop album link on /song/ pages for lazy-loaded rows lacking /album/ links.",
+        status="verified",
+    ),
+    SelectorEntry(
+        name="album_header",
+        query=ALBUM_HEADER_SELECTOR,
+        rationale="Visible album header subtitle containing '<Primary Genre> · <Year>' fallback.",
+        status="verified",
     ),
 )
 

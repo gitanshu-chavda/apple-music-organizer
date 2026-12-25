@@ -1,61 +1,87 @@
 # Apple Music Favourite Songs Organizer (AMO)
 
-> **Project status:** Phase 0 — Read-only feasibility spike. No playlist creation or mutation is implemented yet.
+> **Project status:** Phases 0–3 implemented (read-only extraction, optional album genre enrichment, artist/genre grouping, dry-run preview, and offline synthetic demo). **Playlist creation/mutation is explicitly disabled** because Phase 0 verified those controls were unavailable in the inspected Apple Music Web Player session.
 
-A safe, local-first Python CLI tool designed to read your Apple Music **Favourite Songs** collection through the official web player (using visible Playwright automation and manual sign-in) and organize generated playlists by:
+A safe, local-first Python CLI tool that reads your Apple Music **Favourite Songs** collection through the official web player (using visible Playwright automation and manual sign-in), optionally enriches multi-genre metadata from public album pages, and produces dry-run playlist plans organized by:
 
 1. Every credited **artist** (`AMO - Artist - <Artist>`)
 2. Every **exact genre** (`AMO - Genre - <Exact Genre>`)
-3. Every **broad genre category** mapped via a user-editable JSON config (`AMO - Broad Genre - <Category>`)
+3. Every **broad genre category** mapped via editable `config/genre_mapping.json` (`AMO - Broad Genre - <Category>`)
 
 AMO is built around a strict safety contract: **no passwords, 2FA codes, cookie extraction, private/undocumented endpoints, or unconfirmed mutations.**
 
 ---
 
-## Key Features (Planned & Current)
+## Feature Status
 
 | Capability | Status |
 |---|---|
-| Installable `src/` Python package & CLI (`amo` / `python main.py`) | Implemented (Phase 0) |
-| Visible Playwright persistent browser session with manual sign-in | Implemented (Phase 0) |
-| Read-only DOM & accessibility probe for feasibility assessment | Implemented (Phase 0) |
-| Synthetic local HTML fixture tests & GitHub Actions CI | Implemented (Phase 0) |
-| Typed `Song` data model & atomic JSON persistence | Planned (Phase 1) |
-| Artist normalization, genre mapping & grouping | Planned (Phase 2) |
-| Dry-run preview & CSV reports | Planned (Phase 3) |
-| Manifest-tracked playlist creation (opt-in `--apply`) | Gated on Phase 0 |
-| Incremental idempotent sync & opt-in `--remove-stale` | Gated on Phase 0 |
+| Installable `src/` Python package & CLI (`amo` / `python -m apple_music_organizer` / `python main.py`) | Implemented |
+| Visible Playwright persistent browser session with manual sign-in (`amo connect`) | Implemented (Phase 0) |
+| Read-only DOM & accessibility feasibility probe | Implemented (Phase 0) |
+| Favourite Songs source verification & incremental lazy-scroll extraction (`amo extract`) | Implemented (Phase 1) |
+| Structured artist extraction, duplicate-anchor dedupe, `weak_identity` & `ambiguous_artists` flags | Implemented (Phase 1) |
+| Optional album genre pass (`--fetch-genres`): JSON-LD preferred, subtitle fallback, album-ID cache | Implemented (Phase 1) |
+| Atomic schema-versioned JSON/CSV persistence (`data/*.json`, `reports/*`) | Implemented (Phase 1) |
+| Artist grouping, exact & broad genre grouping, generic `Music` filtering, `Unknown Genre` fallback (`amo group`) | Implemented (Phase 2) |
+| Dry-run preview reports & offline synthetic demo (`amo preview`, `amo demo`) | Implemented (Phase 3) |
+| Synthetic HTML/JSON fixtures & GitHub Actions CI | Implemented |
+| Playlist creation & sync (`amo sync`) | **Disabled** (Web UI controls unavailable in Phase 0) |
+
+## Known Limitations (Verified in Phase 0)
+
+- **No displayed total song count:** Apple Music Web Player does not show a total track count on Favourite Songs, so extracted completeness cannot be independently cross-checked against a visible Apple total.
+- **Album links omitted after batch 1:** In the live Phase 0 probe, tracks past the first ~100 rows omitted direct `/album/` links in the tracklist (requiring a 2-hop `song -> album` lookup during `--fetch-genres`, cached by album catalog ID).
+- **Unlinked tracks:** Some rows lack song/artist/album catalog links entirely. These are kept with conservative composite keys and flagged `weak_identity` + `ambiguous_artists` rather than silently merged or split.
+- **Playlist mutations disabled:** In the inspected Apple Music Web Player session, `New Playlist` and `Add to Playlist` did not appear (tracks showed `PREVIEW` badges and menus contained only `View Credits`, `Share`, `Copy Link`, `Copy Embed Code`). `amo sync` explicitly refuses to run and never pretends mutations succeeded.
 
 ## Safety & Privacy Design
 
-- **Manual authentication only:** You sign in directly inside a visible Chromium window. The app never asks for or stores credentials, 2FA codes, cookies, or session tokens.
-- **No private APIs:** Only visible, user-accessible DOM elements and standard UI actions are used.
-- **Read-only by default:** Mutations (when implemented after feasibility verification) will require explicit `--apply` flags and interactive confirmation.
-- **Strict playlist ownership:** Future sync logic will only touch playlists tracked in the local ownership manifest—never Favourite Songs or personal playlists.
-- **Git-safe defaults:** `.gitignore` blocks `browser_profile/`, `data/*.json`, and `reports/` outputs so personal library data cannot be accidentally committed.
+- **Manual authentication only:** You sign in directly inside a visible Chromium window. AMO never asks for, reads, logs, or stores passwords, 2FA codes, cookies, or session tokens.
+- **No private APIs:** Only visible rendered DOM elements and publicly embedded page markup (`MusicAlbum` JSON-LD / visible subtitle) are inspected.
+- **Strict read-only mode:** Favourite Songs and existing playlists are never modified.
+- **Git-safe defaults:** `.gitignore` blocks `browser_profile/`, `data/*.json`, `reports/*`, and secret files so personal library data cannot be accidentally committed.
 
-See [SECURITY.md](SECURITY.md) for the full security policy.
+See [SECURITY.md](SECURITY.md) for full details.
 
 ## Architecture
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the layered architecture, data flow diagram, and safety boundaries, and [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) for the phased roadmap and commit checkpoints.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the layered architecture and dependency rules, and [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) for the phased roadmap and commit checkpoints.
 
 ```text
+config/
+└── genre_mapping.json                # Editable exact -> broad genre mapping
+
 src/apple_music_organizer/
-├── config.py                  # Typed AppConfig & safe local paths
-├── cli.py                     # CLI entry point (amo / python -m / main.py)
+├── config.py                         # Immutable AppConfig & local path layout
+├── cli.py                            # CLI (connect, extract, group, preview, demo, sync, version)
+├── models/
+│   ├── song.py                       # ArtistCredit, AlbumMetadata, Song, CollectionExport
+│   └── groups.py                     # PlaylistProposal, UnmappedGenreEntry, OrganizationPlan
+├── storage/
+│   └── json_store.py                 # Atomic JSON/CSV/text writers & album cache loader
 ├── browser/
-│   └── session.py             # Visible persistent Playwright session manager
-└── extraction/
-    ├── selectors.py           # Centralized locator metadata (unverified until Phase 0 live run)
-    └── dom_probe.py           # Read-only DOM & accessibility probe + Markdown report builder
+│   └── session.py                    # Visible persistent Playwright session manager
+├── extraction/
+│   ├── selectors.py                  # Verified Phase 0 selectors & probe roles
+│   ├── dom_probe.py                  # Read-only DOM feasibility probe
+│   ├── library_extractor.py          # Source verification & incremental lazy-scroll extractor
+│   └── genre_enricher.py             # Optional album genre pass (JSON-LD + subtitle + cache)
+├── processing/
+│   ├── normalize.py                  # Unicode/whitespace normalization & generic genre filter
+│   ├── artist_grouper.py             # Credited artist grouping (no naive splitting)
+│   ├── genre_mapping.py              # Editable mapping loader & matcher
+│   └── genre_grouper.py              # Exact & broad genre grouping + unmapped reporting
+└── playlists/
+    ├── preview.py                    # Dry-run planner, CSV/JSON exports, Markdown summary
+    └── sync_interface.py             # PlaylistManager protocol & DisabledPlaylistManager
 ```
 
 ## Windows 11 Setup
 
 Prerequisites:
 - Windows 11
-- Python 3.11+ (tested with Python 3.13; if `py` defaults to a prerelease version, invoke `python` directly)
+- Python 3.11+ (tested with Python 3.13; invoke `python` directly if `py` defaults to a prerelease)
 - Git
 
 ```powershell
@@ -67,7 +93,7 @@ cd apple-music-organizer
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# 3. Install the package with browser and dev tools
+# 3. Install the package with browser and dev extras
 python -m pip install --upgrade pip
 pip install -e ".[browser,dev]"
 
@@ -75,47 +101,52 @@ pip install -e ".[browser,dev]"
 playwright install chromium
 ```
 
-> **Note:** On another Windows machine, the same four steps reproduce the exact environment using `pyproject.toml`.
+## Usage
 
-## Usage (Phase 0)
-
-You can invoke the CLI as `amo`, `python -m apple_music_organizer`, or `python main.py`:
+### Try the offline synthetic demo (no Apple Account required)
 
 ```powershell
-# Launch the official Apple Music web player in a visible browser window,
-# sign in manually, navigate to Favourite Songs, and run a read-only DOM probe
-amo connect
-
-# Save the read-only feasibility report to reports/feasibility.md
-amo connect --write-report
-
-# Check implemented commands and current version
-amo --help
-amo version
+amo demo
+# Optional: write synthetic JSON/CSV/Markdown outputs to a folder
+amo demo --output-dir reports/demo
 ```
 
-Commands for later phases (`extract`, `group`, `preview`, `sync`) currently report that they are not implemented yet and remain gated on the Phase 0 feasibility decision.
+### Read-only workflow against your Apple Music account
+
+```powershell
+# 1. Open Apple Music in a visible browser, sign in manually, and inspect DOM structure
+amo connect --write-report
+
+# 2. Extract Favourite Songs via incremental scrolling (saves data/favorites.json & data/normalized_favorites.json)
+amo extract
+
+# Optional: run album genre enrichment pass (JSON-LD preferred, subtitle fallback, cached by album ID)
+amo extract --fetch-genres
+
+# Optional: cap newly fetched albums during a partial run (cache is persisted between runs)
+amo extract --fetch-genres --max-albums 25
+
+# 3. Group extracted tracks into artist, exact genre, and broad genre JSON + unmapped CSV
+amo group
+
+# 4. Generate full dry-run preview reports (reports/organization_preview.csv, reports/dry_run_summary.md, etc.)
+amo preview
+```
+
+`amo sync` is intentionally **disabled** (exits with status `2` and explains the Phase 0 limitation).
 
 ## Running Tests & Quality Checks
 
-All automated tests run against synthetic local fixtures and **never** connect to or modify a real Apple Music account.
+All automated tests run strictly against local synthetic fixtures and **never** connect to or modify a real Apple Music account.
 
 ```powershell
-# Unit tests (fast, no browser required)
-pytest tests/unit
-
-# Safe integration tests using synthetic HTML fixtures in headless Chromium
-pytest -m browser
-
-# Lint and strict type checking
 ruff check src tests
+ruff format --check src tests
 mypy
+pytest tests/unit
+pytest -m browser
 ```
 
-## Contributing
+## Contributing & License
 
-Contributions, bug reports, and documentation improvements are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. Never submit real Apple Music exports, screenshots containing personal library data, or browser profile files.
-
-## License
-
-Released under the [MIT License](LICENSE).
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Released under the [MIT License](LICENSE).

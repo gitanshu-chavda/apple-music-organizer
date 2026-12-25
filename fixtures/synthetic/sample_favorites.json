@@ -1,0 +1,200 @@
+{
+  "schema_version": "1.0",
+  "captured_at_utc": "2026-12-25T18:00:00+00:00",
+  "source_collection": "Favourite Songs",
+  "source_url": "https://music.apple.com/library/playlist/p.synthetic-demo",
+  "stats": {
+    "unique_track_count": 6,
+    "duplicate_sightings": 9,
+    "total_raw_sightings": 15,
+    "catalog_id_count": 4,
+    "weak_identity_count": 2,
+    "ambiguous_artist_count": 2,
+    "missing_album_link_count": 3,
+    "missing_genre_count": 1,
+    "scroll_steps": 5,
+    "stopped_reason": "bottom_stable_4_checks",
+    "displayed_total_count": null,
+    "limitations": [
+      "Apple Music web player does not display a total song count on Favourite Songs for independent completeness verification.",
+      "2 track(s) lacked catalog ID links and use weak composite keys.",
+      "3 track(s) lacked direct album links in the tracklist; linked songs require a 2-hop song -> album lookup for genre enrichment.",
+      "Synthetic portfolio demonstration data — no real user library tracks."
+    ]
+  },
+  "songs": [
+    {
+      "track_id": "900000101",
+      "composite_key": "neon skyline|aria vance, kael nova|midnight echo|3:42",
+      "identity_kind": "catalog_id",
+      "title": "Neon Skyline",
+      "artists": [
+        {
+          "name": "Aria Vance",
+          "artist_id": "700001",
+          "url": "https://example.test/artist/aria-vance/700001"
+        },
+        {
+          "name": "Kael Nova",
+          "artist_id": "700002",
+          "url": "https://example.test/artist/kael-nova/700002"
+        }
+      ],
+      "artist_display": "Aria Vance, Kael Nova",
+      "album": "Midnight Echo",
+      "album_id": "800001",
+      "album_url": "https://example.test/album/midnight-echo/800001",
+      "song_url": "https://example.test/song/neon-skyline/900000101",
+      "duration_ms": 222000,
+      "duration_text": "3:42",
+      "raw_genres": ["Electropop", "Dance Pop", "Music"],
+      "genres": ["Electropop", "Dance Pop"],
+      "genre_source": "json_ld",
+      "source": "Favourite Songs",
+      "source_url": "https://music.apple.com/library/playlist/p.synthetic-demo",
+      "metadata_warnings": []
+    },
+    {
+      "track_id": "900000102",
+      "composite_key": "paper lanterns|solenne|quiet hours|4:10",
+      "identity_kind": "catalog_id",
+      "title": "Paper Lanterns",
+      "artists": [
+        {
+          "name": "Solenne",
+          "artist_id": "700003",
+          "url": "https://example.test/artist/solenne/700003"
+        }
+      ],
+      "artist_display": "Solenne",
+      "album": "Quiet Hours",
+      "album_id": "800002",
+      "album_url": "https://example.test/album/quiet-hours/800002",
+      "song_url": "https://example.test/song/paper-lanterns/900000102",
+      "duration_ms": 250000,
+      "duration_text": "4:10",
+      "raw_genres": ["Indie Rock", "Music"],
+      "genres": ["Indie Rock"],
+      "genre_source": "json_ld",
+      "source": "Favourite Songs",
+      "source_url": "https://music.apple.com/library/playlist/p.synthetic-demo",
+      "metadata_warnings": []
+    },
+    {
+      "track_id": "900000103",
+      "composite_key": "static horizon|echo & drift|signal bloom|3:28",
+      "identity_kind": "catalog_id",
+      "title": "Static Horizon",
+      "artists": [
+        {
+          "name": "Echo & Drift",
+          "artist_id": "700004",
+          "url": "https://example.test/artist/echo-and-drift/700004"
+        }
+      ],
+      "artist_display": "Echo & Drift",
+      "album": "Signal Bloom",
+      "album_id": "800003",
+      "album_url": "https://example.test/album/signal-bloom/800003",
+      "song_url": "https://example.test/song/static-horizon/900000103",
+      "duration_ms": 208000,
+      "duration_text": "3:28",
+      "raw_genres": ["Alternative Rock"],
+      "genres": ["Alternative Rock"],
+      "genre_source": "subtitle",
+      "source": "Favourite Songs",
+      "source_url": "https://music.apple.com/library/playlist/p.synthetic-demo",
+      "metadata_warnings": []
+    },
+    {
+      "track_id": "900000104",
+      "composite_key": "velvet dusk|mira k|afterglow tapes|2:59",
+      "identity_kind": "catalog_id",
+      "title": "Velvet Dusk",
+      "artists": [
+        {
+          "name": "Mira K",
+          "artist_id": "700005",
+          "url": "https://example.test/artist/mira-k/700005"
+        }
+      ],
+      "artist_display": "Mira K",
+      "album": "Afterglow Tapes",
+      "album_id": "800004",
+      "album_url": null,
+      "song_url": "https://example.test/song/velvet-dusk/900000104",
+      "duration_ms": 179000,
+      "duration_text": "2:59",
+      "raw_genres": ["Synthwave", "Music"],
+      "genres": ["Synthwave"],
+      "genre_source": "json_ld",
+      "source": "Favourite Songs",
+      "source_url": "https://music.apple.com/library/playlist/p.synthetic-demo",
+      "metadata_warnings": ["missing_album_link"]
+    },
+    {
+      "track_id": null,
+      "composite_key": "monsoon highway|aarav sen|city rain|4:05",
+      "identity_kind": "weak_identity",
+      "title": "Monsoon Highway",
+      "artists": [
+        {
+          "name": "Aarav Sen",
+          "artist_id": null,
+          "url": null
+        }
+      ],
+      "artist_display": "Aarav Sen",
+      "album": "City Rain",
+      "album_id": null,
+      "album_url": null,
+      "song_url": null,
+      "duration_ms": 245000,
+      "duration_text": "4:05",
+      "raw_genres": ["Music"],
+      "genres": [],
+      "genre_source": "none",
+      "source": "Favourite Songs",
+      "source_url": "https://music.apple.com/library/playlist/p.synthetic-demo",
+      "metadata_warnings": [
+        "weak_identity",
+        "ambiguous_artists",
+        "missing_album_link",
+        "unlinked_no_album_lookup",
+        "missing_genre"
+      ]
+    },
+    {
+      "track_id": null,
+      "composite_key": "night pulse|kai, luna|midnight echo|3:11",
+      "identity_kind": "weak_identity",
+      "title": "Night Pulse",
+      "artists": [
+        {
+          "name": "Kai, Luna",
+          "artist_id": null,
+          "url": null
+        }
+      ],
+      "artist_display": "Kai, Luna",
+      "album": "Midnight Echo",
+      "album_id": null,
+      "album_url": null,
+      "song_url": null,
+      "duration_ms": 191000,
+      "duration_text": "3:11",
+      "raw_genres": [],
+      "genres": [],
+      "genre_source": "none",
+      "source": "Favourite Songs",
+      "source_url": "https://music.apple.com/library/playlist/p.synthetic-demo",
+      "metadata_warnings": [
+        "weak_identity",
+        "ambiguous_artists",
+        "missing_album_link",
+        "unlinked_no_album_lookup",
+        "missing_genre"
+      ]
+    }
+  ]
+}

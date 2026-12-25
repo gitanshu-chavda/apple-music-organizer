@@ -15,17 +15,26 @@ from apple_music_organizer.extraction.dom_probe import (
     render_feasibility_markdown,
     write_feasibility_report,
 )
-
-_UNIMPLEMENTED_PHASE_NOTES: dict[str, str] = {
-    "extract": (
-        "Phase 1 (read-only extraction) is gated on completing the Phase 0 feasibility check."
-    ),
-    "group": "Phase 2 (normalization and genre grouping) has not been implemented yet.",
-    "preview": "Phase 3 (dry-run preview) has not been implemented yet.",
-    "sync": (
-        "Phases 4-5 (playlist creation and sync) are gated on Phase 0 feasibility verification."
-    ),
-}
+from apple_music_organizer.extraction.genre_enricher import enrich_songs_with_genres
+from apple_music_organizer.extraction.library_extractor import (
+    ExtractionError,
+    SourceVerificationError,
+    extract_collection,
+)
+from apple_music_organizer.playlists.preview import (
+    build_organization_plan,
+    render_dry_run_summary,
+    write_group_outputs,
+    write_preview_outputs,
+)
+from apple_music_organizer.playlists.sync_interface import DisabledPlaylistManager
+from apple_music_organizer.processing.genre_mapping import load_genre_mapping
+from apple_music_organizer.storage.json_store import (
+    load_album_cache,
+    load_collection_export,
+    save_album_cache,
+    save_collection_export,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,8 +42,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="amo",
         description=(
-            "Apple Music Favourite Songs Organizer (Phase 0: read-only feasibility probe). "
-            "Never asks for passwords, 2FA codes, cookies, or private API tokens."
+            "Apple Music Favourite Songs Organizer (Phases 0-3: read-only extraction, "
+            "grouping, and dry-run preview). Never asks for passwords, 2FA codes, cookies, "
+            "or private API tokens."
         ),
     )
     parser.add_argument(
@@ -67,25 +77,106 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run the probe immediately without waiting for Enter (non-interactive runs).",
     )
 
-    subparsers.add_parser("version", help="Print the installed AMO version.")
+    extract_parser = subparsers.add_parser(
+        "extract",
+        help="Read-only extraction of Favourite Songs into local gitignored JSON.",
+    )
+    extract_parser.add_argument(
+        "--source-url",
+        type=str,
+        default=None,
+        help="Optional direct Favourite Songs playlist URL to open first.",
+    )
+    extract_parser.add_argument(
+        "--fetch-genres",
+        action="store_true",
+        help="Run optional second pass fetching album-page genres (cached by album ID).",
+    )
+    extract_parser.add_argument(
+        "--max-albums",
+        type=int,
+        default=None,
+        help="Optional cap on newly fetched albums during --fetch-genres.",
+    )
+    extract_parser.add_argument(
+        "--settle-ms",
+        type=int,
+        default=1500,
+        help="Milliseconds to wait after each incremental scroll step (default: 1500).",
+    )
+    extract_parser.add_argument(
+        "--stable-checks",
+        type=int,
+        default=4,
+        help="Consecutive stable bottom checks required before stopping (3-5, default: 4).",
+    )
+    extract_parser.add_argument(
+        "--no-prompt",
+        action="store_true",
+        help="Start extraction immediately without waiting for Enter.",
+    )
 
-    for cmd_name, help_text in (
-        ("extract", "Extract Favourite Songs (planned: Phase 1)."),
-        ("group", "Group extracted songs by artist and genre (planned: Phase 2)."),
-        ("preview", "Preview proposed playlists and changes (planned: Phase 3)."),
-        ("sync", "Synchronize AMO-owned playlists (planned: Phases 4-5)."),
-    ):
-        planned = subparsers.add_parser(cmd_name, help=help_text)
-        planned.add_argument(
-            "--apply",
-            action="store_true",
-            help="Reserved for explicit mutation confirmation in Phases 4-5.",
-        )
-        planned.add_argument(
-            "--remove-stale",
-            action="store_true",
-            help="Reserved for opt-in stale track removal in Phase 5.",
-        )
+    group_parser = subparsers.add_parser(
+        "group",
+        help="Group extracted JSON data by credited artist, exact genre, and broad genre.",
+    )
+    group_parser.add_argument(
+        "--input",
+        type=Path,
+        default=None,
+        help="Optional normalized favorites JSON path (default: data/normalized_favorites.json).",
+    )
+    group_parser.add_argument(
+        "--mapping",
+        type=Path,
+        default=None,
+        help="Optional broad genre mapping JSON path (default: config/genre_mapping.json).",
+    )
+
+    preview_parser = subparsers.add_parser(
+        "preview",
+        help="Generate read-only dry-run reports and proposed AMO playlists.",
+    )
+    preview_parser.add_argument(
+        "--input",
+        type=Path,
+        default=None,
+        help="Optional normalized favorites JSON path (default: data/normalized_favorites.json).",
+    )
+    preview_parser.add_argument(
+        "--mapping",
+        type=Path,
+        default=None,
+        help="Optional broad genre mapping JSON path (default: config/genre_mapping.json).",
+    )
+
+    demo_parser = subparsers.add_parser(
+        "demo",
+        help="Run offline grouping and dry-run preview against synthetic sample data.",
+    )
+    demo_parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Optional directory to write synthetic demo JSON/CSV/Markdown outputs.",
+    )
+
+    sync_parser = subparsers.add_parser(
+        "sync",
+        help="Playlist creation/sync (DISABLED pending Phase 0 UI availability).",
+    )
+    sync_parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="Reserved for explicit mutation confirmation in Phases 4-5.",
+    )
+    sync_parser.add_argument(
+        "--remove-stale",
+        action="store_true",
+        help="Reserved for opt-in stale track removal in Phase 5.",
+    )
+
+    subparsers.add_parser("version", help="Print the installed AMO version.")
 
     return parser
 
@@ -128,6 +219,181 @@ def _run_connect(
     return 0
 
 
+def _run_extract(
+    config: AppConfig,
+    *,
+    source_url: str | None,
+    fetch_genres: bool,
+    max_albums: int | None,
+    settle_ms: int,
+    stable_checks: int,
+    no_prompt: bool,
+) -> int:
+    if not (3 <= stable_checks <= 5):
+        print("Error: --stable-checks must be between 3 and 5.", file=sys.stderr)
+        return 2
+    if max_albums is not None and max_albums < 0:
+        print("Error: --max-albums must be >= 0.", file=sys.stderr)
+        return 2
+
+    print("Opening official Apple Music web player in a visible Chromium window (read-only)...")
+    print("Safety reminder: sign in manually in the browser. No playlists will be modified.")
+
+    session = BrowserSession(config, headless=False)
+    try:
+        with session.open_page(start_url=source_url) as page:
+            if not no_prompt:
+                print(
+                    "\n1. Sign in manually if prompted.\n"
+                    "2. Navigate to your Favourite Songs collection.\n"
+                    "3. Confirm tracks are visible on screen.\n"
+                )
+                input("Press Enter here to start read-only extraction... ")
+
+            raw_export = extract_collection(
+                page,
+                settle_ms=settle_ms,
+                stable_checks_required=stable_checks,
+            )
+            save_collection_export(config.favorites_raw_path, raw_export)
+
+            final_export = raw_export
+            albums_fetched = 0
+            if fetch_genres:
+                cache = load_album_cache(config.album_cache_path)
+                try:
+                    final_export, albums_fetched = enrich_songs_with_genres(
+                        page.context,
+                        raw_export,
+                        cache,
+                        max_albums=max_albums,
+                        page_timeout_ms=config.navigation_timeout_ms,
+                        progress_callback=lambda idx, total, msg: print(f"  [{idx}/{total}] {msg}"),
+                    )
+                finally:
+                    # Persist fetched cache entries even if interrupted partway.
+                    save_album_cache(config.album_cache_path, cache)
+
+            save_collection_export(config.favorites_normalized_path, final_export)
+    except BrowserDependencyError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    except (SourceVerificationError, ExtractionError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    except EOFError:
+        print("Error: interactive input ended before extraction started.", file=sys.stderr)
+        return 1
+
+    stats = final_export.stats
+    print(f"\nSaved raw export:        {config.favorites_raw_path}")
+    print(f"Saved normalized export: {config.favorites_normalized_path}")
+    print(f"Unique tracks:           {stats.unique_track_count}")
+    print(f"Duplicate sightings:     {stats.duplicate_sightings}")
+    print(f"Weak identities:         {stats.weak_identity_count}")
+    print(f"Ambiguous artists:       {stats.ambiguous_artist_count}")
+    print(f"Missing album links:     {stats.missing_album_link_count}")
+    if fetch_genres:
+        print(f"Albums newly fetched:    {albums_fetched}")
+        print(f"Album cache file:        {config.album_cache_path}")
+    print("Note: Apple Music does not display a total count for independent verification.")
+    return 0
+
+
+def _run_group(
+    config: AppConfig,
+    *,
+    input_path: Path | None,
+    mapping_path: Path | None,
+) -> int:
+    source_file = input_path or config.favorites_normalized_path
+    map_file = mapping_path or config.genre_mapping_path
+    if not source_file.exists():
+        print(
+            f"Error: input file not found: {source_file}\n"
+            "Run 'amo extract' first, or run 'amo demo' to inspect synthetic sample data.",
+            file=sys.stderr,
+        )
+        return 2
+    if not map_file.exists():
+        print(f"Error: genre mapping file not found: {map_file}", file=sys.stderr)
+        return 2
+
+    export = load_collection_export(source_file)
+    mapping = load_genre_mapping(map_file)
+    plan = build_organization_plan(
+        export.songs,
+        mapping,
+        source_track_count=export.stats.unique_track_count or len(export.songs),
+    )
+    outputs = write_group_outputs(plan, config=config)
+
+    print(f"Grouped {plan.source_track_count} track(s) (read-only):")
+    print(f"  Artist groups:      {len(plan.artist_groups)} -> {outputs['artist_groups']}")
+    print(
+        f"  Exact genre groups: {len(plan.exact_genre_groups)} -> {outputs['exact_genre_groups']}"
+    )
+    print(
+        f"  Broad genre groups: {len(plan.broad_genre_groups)} -> {outputs['broad_genre_groups']}"
+    )
+    print(f"  Unmapped genres:    {len(plan.unmapped_genres)} -> {outputs['unmapped_genres']}")
+    return 0
+
+
+def _run_preview(
+    config: AppConfig,
+    *,
+    input_path: Path | None,
+    mapping_path: Path | None,
+) -> int:
+    source_file = input_path or config.favorites_normalized_path
+    map_file = mapping_path or config.genre_mapping_path
+    if not source_file.exists():
+        print(
+            f"Error: input file not found: {source_file}\n"
+            "Run 'amo extract' first, or run 'amo demo' to inspect synthetic sample data.",
+            file=sys.stderr,
+        )
+        return 2
+    if not map_file.exists():
+        print(f"Error: genre mapping file not found: {map_file}", file=sys.stderr)
+        return 2
+
+    export = load_collection_export(source_file)
+    mapping = load_genre_mapping(map_file)
+    plan = build_organization_plan(
+        export.songs,
+        mapping,
+        source_track_count=export.stats.unique_track_count or len(export.songs),
+    )
+    outputs = write_preview_outputs(plan, config=config, stats=export.stats)
+    print(render_dry_run_summary(plan, stats=export.stats))
+    print("\nWritten read-only outputs:")
+    for key, path in outputs.items():
+        print(f"  - {key}: {path}")
+    return 0
+
+
+def _run_demo(config: AppConfig, *, output_dir: Path | None) -> int:
+    export = load_collection_export(config.synthetic_favorites_path)
+    mapping = load_genre_mapping(config.genre_mapping_path)
+    plan = build_organization_plan(
+        export.songs,
+        mapping,
+        source_track_count=export.stats.unique_track_count or len(export.songs),
+    )
+    summary = render_dry_run_summary(plan, stats=export.stats)
+    print(summary)
+
+    if output_dir is not None:
+        demo_config = AppConfig(project_root=output_dir.resolve())
+        outputs = write_preview_outputs(plan, config=demo_config, stats=export.stats)
+        print("\nWritten synthetic demo outputs:")
+        for key, path in outputs.items():
+            print(f"  - {key}: {path}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point returning a POSIX-style exit code."""
     parser = build_parser()
@@ -146,6 +412,29 @@ def main(argv: Sequence[str] | None = None) -> int:
             no_prompt=args.no_prompt,
         )
 
-    note = _UNIMPLEMENTED_PHASE_NOTES.get(args.command, "Command is not implemented yet.")
-    print(f"'{args.command}' is not implemented yet.\n{note}", file=sys.stderr)
+    if args.command == "extract":
+        return _run_extract(
+            config,
+            source_url=args.source_url,
+            fetch_genres=args.fetch_genres,
+            max_albums=args.max_albums,
+            settle_ms=args.settle_ms,
+            stable_checks=args.stable_checks,
+            no_prompt=args.no_prompt,
+        )
+
+    if args.command == "group":
+        return _run_group(config, input_path=args.input, mapping_path=args.mapping)
+
+    if args.command == "preview":
+        return _run_preview(config, input_path=args.input, mapping_path=args.mapping)
+
+    if args.command == "demo":
+        return _run_demo(config, output_dir=args.output_dir)
+
+    if args.command == "sync":
+        print(DisabledPlaylistManager.REASON, file=sys.stderr)
+        return 2
+
+    print(f"Unknown command: {args.command}", file=sys.stderr)
     return 2

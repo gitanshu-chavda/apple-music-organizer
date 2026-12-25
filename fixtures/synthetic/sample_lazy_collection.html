@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Favourite Songs - Synthetic Lazy Scroll Fixture</title>
+    <style>
+      body { margin: 0; font-family: sans-serif; }
+      #scrollable-page {
+        height: 260px;
+        overflow-y: auto;
+        border: 1px solid #ccc;
+      }
+      [data-testid="track-list-item"] {
+        height: 80px;
+        padding: 8px;
+        box-sizing: border-box;
+        border-bottom: 1px solid #eee;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="scrollable-page" data-testid="main-section">
+      <main>
+        <h1>Favourite Songs</h1>
+        <div id="rows" role="grid"></div>
+      </main>
+    </div>
+
+    <script>
+      const batch1 = [
+        {
+          title: "Neon Skyline",
+          artistText: "Aria Vance, Kael Nova",
+          album: "Midnight Echo",
+          duration: "3:42",
+          songHref: "https://example.test/in/song/neon-skyline/1001",
+          albumHref: "https://example.test/in/album/midnight-echo/2001",
+          artists: [
+            { text: "Aria Vance", href: "https://example.test/in/artist/aria-vance/3001" },
+            { text: "Kael Nova", href: "https://example.test/in/artist/kael-nova/3002" },
+            // Intentional duplicate anchor like Apple Music web player
+            { text: "Aria Vance", href: "https://example.test/in/artist/aria-vance/3001" },
+            { text: "Kael Nova", href: "https://example.test/in/artist/kael-nova/3002" }
+          ]
+        },
+        {
+          title: "Paper Lanterns",
+          artistText: "Solenne",
+          album: "Quiet Hours",
+          duration: "4:10",
+          songHref: "https://example.test/in/song/paper-lanterns/1002",
+          albumHref: "https://example.test/in/album/quiet-hours/2002",
+          artists: [
+            { text: "Solenne", href: "https://example.test/in/artist/solenne/3003" }
+          ]
+        },
+        {
+          title: "Monsoon Highway",
+          artistText: "Aarav Sen",
+          album: "City Rain",
+          duration: "4:05",
+          songHref: "",
+          albumHref: "",
+          artists: []
+        },
+        {
+          title: "Static Horizon",
+          artistText: "Echo & Drift",
+          album: "Signal Bloom",
+          duration: "3:28",
+          songHref: "https://example.test/in/song/static-horizon/1004",
+          albumHref: "https://example.test/in/album/signal-bloom/2004",
+          artists: [
+            { text: "Echo & Drift", href: "https://example.test/in/artist/echo-and-drift/3004" }
+          ]
+        },
+        {
+          title: "Orbit Zero",
+          artistText: "Mira K",
+          album: "Night Drive",
+          duration: "3:01",
+          songHref: "https://example.test/in/song/orbit-zero/1005",
+          albumHref: "https://example.test/in/album/night-drive/2005",
+          artists: [
+            { text: "Mira K", href: "https://example.test/in/artist/mira-k/3005" }
+          ]
+        }
+      ];
+
+      const batch2 = [
+        {
+          title: "Velvet Circuit",
+          artistText: "Mira K",
+          album: "Night Drive",
+          duration: "2:59",
+          songHref: "https://example.test/in/song/velvet-circuit/1006",
+          // Simulate missing /album/ link past initial batch
+          albumHref: "",
+          artists: [
+            { text: "Mira K", href: "https://example.test/in/artist/mira-k/3005" }
+          ]
+        },
+        {
+          title: "Glass Signal",
+          artistText: "Kai, Luna",
+          album: "Echo Tape",
+          duration: "3:15",
+          songHref: "",
+          albumHref: "",
+          artists: []
+        }
+      ];
+
+      const container = document.getElementById("rows");
+      const scroller = document.getElementById("scrollable-page");
+      let loadedBatch2 = false;
+
+      function appendRows(items) {
+        for (const item of items) {
+          const row = document.createElement("div");
+          row.setAttribute("role", "row");
+          row.setAttribute("data-testid", "track-list-item");
+
+          const titleDiv = document.createElement("div");
+          titleDiv.setAttribute("data-testid", "track-title");
+          if (item.songHref) {
+            const a = document.createElement("a");
+            a.href = item.songHref;
+            a.textContent = item.title;
+            titleDiv.appendChild(a);
+          } else {
+            titleDiv.textContent = item.title;
+          }
+
+          const artistDiv = document.createElement("div");
+          artistDiv.setAttribute("data-testid", "track-title-by-line");
+          if (item.artists.length > 0) {
+            for (const ar of item.artists) {
+              const a = document.createElement("a");
+              a.href = ar.href;
+              a.textContent = ar.text;
+              artistDiv.appendChild(a);
+            }
+          } else {
+            artistDiv.textContent = item.artistText;
+          }
+
+          const albumDiv = document.createElement("div");
+          albumDiv.setAttribute("data-testid", "track-column-tertiary");
+          if (item.albumHref) {
+            const a = document.createElement("a");
+            a.href = item.albumHref;
+            a.textContent = item.album;
+            albumDiv.appendChild(a);
+          } else {
+            albumDiv.textContent = item.album;
+          }
+
+          const durDiv = document.createElement("div");
+          durDiv.setAttribute("data-testid", "track-duration");
+          durDiv.textContent = item.duration;
+
+          row.appendChild(titleDiv);
+          row.appendChild(artistDiv);
+          row.appendChild(albumDiv);
+          row.appendChild(durDiv);
+          container.appendChild(row);
+        }
+      }
+
+      appendRows(batch1);
+
+      scroller.addEventListener("scroll", () => {
+        if (!loadedBatch2 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 20) {
+          loadedBatch2 = true;
+          setTimeout(() => appendRows(batch2), 80);
+        }
+      });
+    </script>
+  </body>
+</html>

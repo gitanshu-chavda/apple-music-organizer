@@ -34,43 +34,46 @@ Deliverables:
 
 ---
 
-## Phase 1 — Typed Data Model & Local Export *(Blocked on Phase 0)*
+## Phase 1 — Typed Data Model & Local Export *(Implemented — Read-Only)*
 
 Deliverables:
-- `models/song.py` (`Song` dataclass/Pydantic model using only verified fields).
-- `storage/json_store.py` (schema versioning, atomic writes via temp file + replace).
-- `extraction/library_extractor.py` (handles verified pagination/virtualization, deduplication, retry/backoff).
-- CLI command: `amo extract` -> writes `data/favorites.json`, `data/normalized_favorites.json`.
-- Unit tests + synthetic scrolling/virtualized HTML fixture tests.
-- Commit checkpoint: `feat: implement typed Song model and read-only extractor`
+- `models/song.py` (`Song`, `ArtistCredit`, `AlbumMetadata`, `ExtractionStats`, `CollectionExport`).
+- `storage/json_store.py` (schema versioning, atomic writes, album-ID cache).
+- `extraction/library_extractor.py` (Favourite Songs verification, incremental scrolling on `div#scrollable-page[data-testid="main-section"]`, dedupe, weak identity & ambiguous artist flags).
+- `extraction/genre_enricher.py` (optional `--fetch-genres` pass, JSON-LD preferred, subtitle fallback, 2-hop song→album lookup, cached by album catalog ID).
+- CLI command: `amo extract [--fetch-genres]` -> writes `data/favorites.json`, `data/normalized_favorites.json`, and optional `data/album_genre_cache.json`.
+- Unit tests + synthetic lazy-scrolling & album HTML fixture tests.
+- Commit checkpoint: `feat: implement Phase 1 read-only extractor and album genre enrichment`
 
 ---
 
-## Phase 2 — Normalization, Genre Mapping & Grouping
+## Phase 2 — Normalization, Genre Mapping & Grouping *(Implemented)*
 
 Deliverables:
 - `config/genre_mapping.json` (editable starter taxonomy).
-- `processing/artist_grouper.py` (structured credited artists, no naive splitting, ambiguity flags).
+- `processing/normalize.py` (Unicode/whitespace normalization & generic genre filter excluding `Music`).
+- `processing/artist_grouper.py` (structured credited artists, no naive splitting, deduplication).
 - `processing/genre_mapping.py` (case/whitespace-normalized mapping preserving canonical names).
-- `processing/genre_grouper.py` (exact & broad genre grouping, multi-genre membership, unmapped report).
+- `processing/genre_grouper.py` (exact & broad genre grouping, multi-genre membership, `Unknown Genre`, unmapped report).
 - CLI command: `amo group` -> writes `data/artist_groups.json`, `data/exact_genre_groups.json`, `data/broad_genre_groups.json`, `reports/unmapped_genres.csv`.
-- Comprehensive unit tests covering single/multi-artist, empty/ambiguous artists, single/multi-genre, unmapped/missing genres, duplicate IDs.
-- Commit checkpoint: `feat: add artist normalization, genre mapping, and grouping`
+- Comprehensive unit tests.
+- Commit checkpoint: `feat: implement Phase 2 artist/genre grouping and Phase 3 dry-run preview`
 
 ---
 
-## Phase 3 — Dry-Run Preview & Synthetic Demo
+## Phase 3 — Dry-Run Preview & Synthetic Demo *(Implemented)*
 
 Deliverables:
 - `playlists/preview.py` (`AMO - Artist - ...`, `AMO - Genre - ...`, `AMO - Broad Genre - ...`).
-- CLI command: `amo preview` -> writes `reports/organization_preview.csv` and prints summary counts.
-- Synthetic demo dataset (`fixtures/synthetic/sample_favorites.json`) + documented demo command (`amo demo` or `--input fixtures/...`) so portfolio visitors can test grouping & preview with zero Apple account!
+- `playlists/sync_interface.py` (`PlaylistManager` protocol + `DisabledPlaylistManager` reflecting Phase 0 UI limitation).
+- CLI commands: `amo preview`, `amo demo`, and explicitly disabled `amo sync`.
+- Synthetic demo dataset (`fixtures/synthetic/sample_favorites.json`).
 - Unit & end-to-end offline integration tests.
-- Commit checkpoint: `feat: add dry-run preview generator and synthetic demo mode`
+- Commit checkpoint: `feat: implement Phase 2 artist/genre grouping and Phase 3 dry-run preview`
 
 ---
 
-## Phase 4 — Playlist Ownership & Safe Creation *(Only if Phase 0 confirms UI support)*
+## Phase 4 — Playlist Ownership & Safe Creation *(BLOCKED — Phase 0 Web UI NO-GO)*
 
 Deliverables:
 - `storage/manifest.py` (records stable playlist IDs and sync metadata).
