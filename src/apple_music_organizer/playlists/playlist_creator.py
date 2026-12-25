@@ -367,9 +367,13 @@ def apply_sync_plan(
         if not on_favourites:
             page.goto(favourites_url, wait_until="domcontentloaded", timeout=30_000)
             _wait_for_tracklist(page, timeout_s=20.0)
-            _preload_all_track_rows(page)
+            loaded = _preload_all_track_rows(page)
+            if progress_callback:
+                progress_callback(f"Preloaded {loaded} track row(s) from Favourite Songs.")
         elif page.locator(TRACK_ROW_SELECTOR).count() <= 100:
-            _preload_all_track_rows(page)
+            loaded = _preload_all_track_rows(page)
+            if progress_callback:
+                progress_callback(f"Preloaded {loaded} track row(s) from Favourite Songs.")
 
         playlist_id = action.playlist_id
         playlist_url = ""
@@ -440,11 +444,17 @@ def apply_sync_plan(
                 continue
             playlist_url = current_manifest.playlists[playlist_id].url
 
+        # Ensure all lazy-loaded rows are mounted before adding remaining tracks
+        # (creating a playlist may reload Favourite Songs back to only 100 rows).
+        if remaining_ids and page.locator(TRACK_ROW_SELECTOR).count() < 200:
+            _preload_all_track_rows(page)
+
         # Add remaining tracks with bounded retries and per-track manifest checkpoints.
+        did_fallback_preload = False
         for tid in remaining_ids:
             ok = False
             last_error = ""
-            for _attempt in range(max_retries):
+            for attempt in range(max_retries):
                 try:
                     _add_track_to_existing_playlist(
                         page,
@@ -458,6 +468,16 @@ def apply_sync_plan(
                     last_error = f"{type(exc).__name__}: {str(exc).splitlines()[0][:140]}"
                     with suppress(Exception):
                         page.keyboard.press("Escape")
+                    # Re-preload once per playlist if a track wasn't mounted yet.
+                    if (
+                        attempt == 0
+                        and not did_fallback_preload
+                        and isinstance(exc, PlaylistSyncError)
+                        and "not mounted" in str(exc)
+                    ):
+                        did_fallback_preload = True
+                        with suppress(Exception):
+                            _preload_all_track_rows(page)
                     page.wait_for_timeout(500)
             if ok:
                 added_ids.append(tid)
@@ -586,7 +606,7 @@ def _preload_all_track_rows(page: Any, *, max_steps: int = 120) -> int:
 
         if at_bottom and not grew:
             stable_bottom += 1
-            if stable_bottom >= 3:
+            if stable_bottom >= 5:
                 break
         else:
             stable_bottom = 0
@@ -601,7 +621,7 @@ def _preload_all_track_rows(page: Any, *, max_steps: int = 120) -> int:
             }""",
             sc_sel,
         )
-        page.wait_for_timeout(1200)
+        page.wait_for_timeout(1600)
 
     # Return to top politely so row-0 hovers start cleanly.
     page.evaluate(
@@ -651,8 +671,9 @@ def _create_playlist_from_track(
     link = _find_exact_sidebar_playlist_link(page, playlist_name)
     if link is None:
         page.reload(wait_until="domcontentloaded", timeout=30_000)
-        page.wait_for_timeout(3500)
+        _wait_for_tracklist(page, timeout_s=20.0)
         link = _find_exact_sidebar_playlist_link(page, playlist_name)
+        _preload_all_track_rows(page)
     if link is None:
         raise PlaylistSyncError(f"Could not find newly created playlist link for {playlist_name!r}")
 
