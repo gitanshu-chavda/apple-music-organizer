@@ -72,6 +72,15 @@ def build_parser() -> argparse.ArgumentParser:
             "support on Apple Music Web Player (default: chromium)."
         ),
     )
+    parser.add_argument(
+        "--storefront",
+        type=str,
+        default=None,
+        help=(
+            "Optional Apple Music storefront country code (e.g. 'in', 'us', 'gb') to avoid "
+            "opening the wrong region's read-only/preview library view."
+        ),
+    )
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -612,7 +621,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     channel = None if args.browser == "chromium" else args.browser
-    config = load_config(args.root, browser_channel=channel)
+    config = load_config(args.root, browser_channel=channel, storefront=args.storefront)
 
     if args.command == "version":
         print(f"apple-music-organizer {__version__}")

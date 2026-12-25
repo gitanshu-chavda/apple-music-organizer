@@ -27,6 +27,16 @@ class AppConfig:
     navigation_timeout_ms: int = DEFAULT_NAVIGATION_TIMEOUT_MS
     sample_size: int = DEFAULT_SAMPLE_SIZE
     browser_channel: str | None = None
+    storefront: str | None = None
+
+    @property
+    def effective_start_url(self) -> str:
+        """Apple Music start URL, scoped to ``storefront`` when configured."""
+        if self.storefront:
+            code = self.storefront.strip().strip("/").lower()
+            if code:
+                return f"https://music.apple.com/{code}/"
+        return self.apple_music_url
 
     @property
     def browser_profile_dir(self) -> Path:
@@ -125,7 +135,12 @@ def load_config(
     project_root: Path | None = None,
     *,
     browser_channel: str | None = None,
+    storefront: str | None = None,
 ) -> AppConfig:
     """Build an ``AppConfig`` anchored at ``project_root`` or the current directory."""
     resolved_root = (project_root or Path.cwd()).resolve()
-    return AppConfig(project_root=resolved_root, browser_channel=browser_channel)
+    return AppConfig(
+        project_root=resolved_root,
+        browser_channel=browser_channel,
+        storefront=storefront,
+    )

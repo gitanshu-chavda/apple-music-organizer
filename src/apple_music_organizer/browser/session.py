@@ -56,13 +56,21 @@ class BrowserSession:
         }
         if self._config.browser_channel:
             launch_kwargs["channel"] = self._config.browser_channel
+            # Allow installed Chrome/Edge to load Widevine CDM normally.
+            launch_kwargs["ignore_default_args"] = [
+                "--disable-component-update",
+                "--disable-component-extensions-with-background-pages",
+                "--disable-background-networking",
+                "--disable-default-apps",
+                "--enable-automation",
+            ]
 
         with sync_playwright() as playwright:
             context: BrowserContext = playwright.chromium.launch_persistent_context(**launch_kwargs)
             try:
                 context.set_default_timeout(self._config.navigation_timeout_ms)
                 page: Page = context.pages[0] if context.pages else context.new_page()
-                target_url = self._config.apple_music_url if start_url is None else start_url
+                target_url = self._config.effective_start_url if start_url is None else start_url
                 if target_url:
                     page.goto(target_url, wait_until="domcontentloaded")
                 yield page

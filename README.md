@@ -142,8 +142,8 @@ amo select --input fixtures/synthetic/sample_favorites.json --output reports/dem
 # (Or pass artist name directly in one line)
 amo select --artist "Aria Vance" --confirm
 
-# (Tip: pass --browser chrome or --browser msedge to use installed browser with Widevine DRM)
-amo --browser chrome connect --write-report
+# (Tip: pass --browser chrome --storefront <code> so Widevine DRM and your subscribed region load)
+amo --browser chrome --storefront in connect --write-report
 
 # 5. Generate dry-run preview reports strictly for your confirmed selection
 amo preview --selection data/playlist_selection.json
