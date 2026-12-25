@@ -28,10 +28,12 @@ from apple_music_organizer.playlists.preview import (
     write_preview_outputs,
 )
 from apple_music_organizer.playlists.selection import (
+    build_artist_and_genre_selection,
     filter_organization_plan,
     render_selection_preview,
     resolve_selection_from_names,
     run_interactive_selection,
+    run_simple_artist_selection,
 )
 from apple_music_organizer.playlists.sync_interface import DisabledPlaylistManager
 from apple_music_organizer.processing.genre_mapping import load_genre_mapping
@@ -185,6 +187,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--confirm",
         action="store_true",
         help="Explicitly confirm non-interactive --artist/--exact-genre/--broad-genre selections.",
+    )
+    select_parser.add_argument(
+        "--advanced",
+        action="store_true",
+        help="Use full multi-command selector instead of the simple numbered artist menu.",
     )
 
     preview_parser = subparsers.add_parser(
@@ -410,6 +417,7 @@ def _run_select(
     exact_genres: Sequence[str],
     broad_genres: Sequence[str],
     confirm_flag: bool,
+    advanced: bool,
 ) -> int:
     source_file = input_path or config.favorites_normalized_path
     map_file = mapping_path or config.genre_mapping_path
@@ -437,13 +445,24 @@ def _run_select(
 
     has_cli_flags = bool(artists or exact_genres or broad_genres)
     if has_cli_flags:
-        selection, missing = resolve_selection_from_names(
-            plan,
-            artist_names=artists,
-            exact_genre_names=exact_genres,
-            broad_genre_names=broad_genres,
-            confirmed=confirm_flag,
-        )
+        if artists and not exact_genres and not broad_genres:
+            base_selection, missing = resolve_selection_from_names(
+                plan, artist_names=artists, confirmed=confirm_flag
+            )
+            selection = build_artist_and_genre_selection(
+                plan,
+                export.songs,
+                base_selection.selected_artists,
+                confirmed=confirm_flag,
+            )
+        else:
+            selection, missing = resolve_selection_from_names(
+                plan,
+                artist_names=artists,
+                exact_genre_names=exact_genres,
+                broad_genre_names=broad_genres,
+                confirmed=confirm_flag,
+            )
         missing_any = any(missing.values())
         if missing_any:
             for category, labels in missing.items():
@@ -468,8 +487,11 @@ def _run_select(
         print(f"\nSaved confirmed selection ({selection.total_selected} playlist(s)) to: {saved}")
         return 0
 
-    existing = load_playlist_selection(selection_file) if selection_file.exists() else None
-    chosen = run_interactive_selection(plan, export.songs, initial_selection=existing)
+    if advanced:
+        existing = load_playlist_selection(selection_file) if selection_file.exists() else None
+        chosen = run_interactive_selection(plan, export.songs, initial_selection=existing)
+    else:
+        chosen = run_simple_artist_selection(plan, export.songs)
     if chosen is None:
         return 1
     saved = save_playlist_selection(selection_file, chosen)
@@ -602,6 +624,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             exact_genres=args.exact_genre,
             broad_genres=args.broad_genre,
             confirm_flag=args.confirm,
+            advanced=args.advanced,
         )
 
     if args.command == "preview":

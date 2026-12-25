@@ -8,6 +8,7 @@ from apple_music_organizer.playlists.preview import (
     write_preview_outputs,
 )
 from apple_music_organizer.playlists.selection import (
+    build_artist_and_genre_selection,
     build_selection,
     filter_organization_plan,
     list_candidates,
@@ -15,6 +16,7 @@ from apple_music_organizer.playlists.selection import (
     render_selection_preview,
     resolve_selection_from_names,
     run_interactive_selection,
+    run_simple_artist_selection,
     search_candidates,
 )
 from apple_music_organizer.playlists.sync_interface import (
@@ -27,6 +29,7 @@ __all__ = [
     "DisabledPlaylistManager",
     "PlaylistManager",
     "PlaylistMutationDisabledError",
+    "build_artist_and_genre_selection",
     "build_organization_plan",
     "build_selection",
     "filter_organization_plan",
@@ -37,6 +40,7 @@ __all__ = [
     "render_selection_preview",
     "resolve_selection_from_names",
     "run_interactive_selection",
+    "run_simple_artist_selection",
     "search_candidates",
     "write_group_outputs",
     "write_preview_outputs",

@@ -20,6 +20,10 @@ from apple_music_organizer.models.selection import (
     SelectionCategory,
 )
 from apple_music_organizer.models.song import SCHEMA_VERSION, Song
+from apple_music_organizer.processing.genre_grouper import (
+    UNKNOWN_GENRE_LABEL,
+    effective_exact_genres,
+)
 from apple_music_organizer.processing.normalize import normalize_key, normalize_text
 
 InputFn = Callable[[str], str]
@@ -213,6 +217,153 @@ def resolve_selection_from_names(
         "exact_genre": missing_e,
         "broad_genre": missing_b,
     }
+
+
+def build_artist_and_genre_selection(
+    plan: OrganizationPlan,
+    songs: Sequence[Song],
+    artist_labels: Sequence[str],
+    *,
+    confirmed: bool = False,
+) -> PlaylistSelection:
+    """Given chosen artist(s), automatically include their exact and broad genres.
+
+    - Artist playlists: ONLY the selected artist(s) (never unselected collaborators).
+    - Exact & broad genre playlists: automatically derived from songs belonging to
+      the selected artist(s) using the already-computed ``plan`` groups.
+    """
+    chosen_artists, _ = _resolve_canonical_labels(plan.artist_groups, artist_labels)
+    chosen_artist_keys = {normalize_key(label) for label in chosen_artists}
+    if not chosen_artist_keys:
+        return build_selection(confirmed=confirmed)
+
+    # Collect track keys belonging to the selected artist(s).
+    selected_track_keys: set[str] = set()
+    for proposal in plan.artist_groups:
+        if normalize_key(proposal.label) in chosen_artist_keys:
+            selected_track_keys.update(proposal.track_keys)
+
+    # Collect exact genres from those songs (preserving plan's canonical labels).
+    exact_by_key = {normalize_key(p.label): p.label for p in plan.exact_genre_groups}
+    exact_labels: list[str] = []
+    for song in songs:
+        if song.canonical_key not in selected_track_keys:
+            continue
+        for genre in effective_exact_genres(song):
+            g_key = normalize_key(genre)
+            if g_key in exact_by_key:
+                exact_labels.append(exact_by_key[g_key])
+            elif g_key == normalize_key(UNKNOWN_GENRE_LABEL):
+                exact_labels.append(UNKNOWN_GENRE_LABEL)
+
+    # Collect broad genre playlists that contain at least one selected song.
+    broad_labels = [
+        proposal.label
+        for proposal in plan.broad_genre_groups
+        if any(track_key in selected_track_keys for track_key in proposal.track_keys)
+    ]
+
+    return build_selection(
+        selected_artists=chosen_artists,
+        selected_exact_genres=exact_labels,
+        selected_broad_genres=broad_labels,
+        confirmed=confirmed,
+    )
+
+
+def run_simple_artist_selection(
+    plan: OrganizationPlan,
+    songs: Sequence[Song],
+    *,
+    input_fn: InputFn = input,
+    output_fn: OutputFn = print,
+) -> PlaylistSelection | None:
+    """Simple switch-case-style artist picker that auto-separates artist and genres.
+
+    User picks artist number(s) (e.g. ``1`` or ``1,3``) or types part of an artist
+    name to filter the numbered list. Once picked, AMO automatically groups that
+    artist's songs by BOTH artist and genre (exact + broad), previews the result,
+    and asks a single ``[y/N]`` confirmation.
+    """
+    all_artists = list_candidates(plan, "artist")
+    if not all_artists:
+        output_fn("No artists available to select.")
+        return None
+
+    songs_by_key = {song.canonical_key: song for song in songs}
+    visible = all_artists
+    filter_text = ""
+
+    output_fn("=== Select Artist(s) (Read-Only) ===")
+    output_fn(
+        "Pick an artist and AMO will automatically separate their songs into "
+        "artist, exact genre, and broad genre playlists."
+    )
+
+    while True:
+        output_fn("")
+        if filter_text:
+            output_fn(f"Artists matching {filter_text!r} ({len(visible)}/{len(all_artists)}):")
+        else:
+            output_fn(f"Available artists ({len(visible)}):")
+
+        if not visible:
+            output_fn("  (No matching artists. Press Enter to show all.)")
+        else:
+            for idx, item in enumerate(visible, start=1):
+                noun = "song" if item.track_count == 1 else "songs"
+                weak_note = (
+                    f", {item.weak_identity_count} weak ID" if item.weak_identity_count else ""
+                )
+                output_fn(f"  {idx:>3}. {item.label} ({item.track_count} {noun}{weak_note})")
+
+        try:
+            choice = input_fn(
+                "\nEnter number(s) (e.g. 1 or 1,3), type a name to filter, or 'q' to quit: "
+            ).strip()
+        except (EOFError, KeyboardInterrupt):
+            output_fn("\nCancelled; nothing saved.")
+            return None
+
+        if not choice:
+            visible = all_artists
+            filter_text = ""
+            continue
+
+        if choice.casefold() in {"q", "quit", "cancel", "exit"}:
+            output_fn("Cancelled; nothing saved.")
+            return None
+
+        # Switch-case style: numbers pick immediately; exact name also picks immediately.
+        picked_labels: list[str] = []
+        indices = _parse_indices(choice, len(visible))
+        if indices:
+            picked_labels = [visible[idx - 1].label for idx in indices]
+        else:
+            exact_match = [
+                c for c in all_artists if normalize_key(c.label) == normalize_key(choice)
+            ]
+            if exact_match:
+                picked_labels = [exact_match[0].label]
+
+        if picked_labels:
+            draft = build_artist_and_genre_selection(plan, songs, picked_labels, confirmed=True)
+            filtered, _ = filter_organization_plan(plan, draft)
+            output_fn("\n=== Auto-Grouped Preview (Artist + Exact & Broad Genres) ===")
+            output_fn(render_selection_preview(filtered, songs_by_key))
+            try:
+                confirm = input_fn("\nSave this selection locally? [y/N]: ").strip().casefold()
+            except (EOFError, KeyboardInterrupt):
+                output_fn("\nCancelled; nothing saved.")
+                return None
+            if confirm in {"y", "yes"}:
+                return draft
+            output_fn("Not saved. Pick again or enter 'q' to quit.")
+            continue
+
+        # Otherwise treat input as a quick name search filter.
+        filter_text = choice
+        visible = search_candidates(all_artists, filter_text)
 
 
 def run_interactive_selection(

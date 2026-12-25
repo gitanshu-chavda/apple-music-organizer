@@ -7,12 +7,14 @@ from pathlib import Path
 from apple_music_organizer.cli import main
 from apple_music_organizer.playlists.preview import build_organization_plan
 from apple_music_organizer.playlists.selection import (
+    build_artist_and_genre_selection,
     build_selection,
     filter_organization_plan,
     list_candidates,
     preview_candidate_songs,
     resolve_selection_from_names,
     run_interactive_selection,
+    run_simple_artist_selection,
     search_candidates,
 )
 from apple_music_organizer.processing.genre_mapping import load_genre_mapping
@@ -245,3 +247,58 @@ def test_resolve_selection_reports_missing_names_and_round_trips(tmp_path: Path)
     target = tmp_path / "sel.json"
     save_playlist_selection(target, selection)
     assert load_playlist_selection(target) == selection
+
+
+def test_simple_artist_selection_auto_groups_artist_and_genres() -> None:
+    plan, songs = _load_demo_plan_and_songs()
+
+    # Pure helper: picking Aria Vance auto-includes her exact & broad genres, never Kael Nova.
+    auto = build_artist_and_genre_selection(plan, songs, ["Aria Vance"], confirmed=True)
+    assert auto.selected_artists == ("Aria Vance",)
+    assert auto.selected_exact_genres == ("Dance Pop", "Electropop")
+    assert auto.selected_broad_genres == ("Electronic", "Pop")
+
+    # Simple menu: type partial name to filter -> pick '1' -> confirm 'y'.
+    inputs = iter(["aria", "1", "y"])
+    outputs: list[str] = []
+    chosen = run_simple_artist_selection(
+        plan,
+        songs,
+        input_fn=lambda _prompt: next(inputs),
+        output_fn=outputs.append,
+    )
+    assert chosen is not None
+    assert chosen.selected_artists == ("Aria Vance",)
+    assert chosen.selected_exact_genres == ("Dance Pop", "Electropop")
+    assert chosen.selected_broad_genres == ("Electronic", "Pop")
+    transcript = "\n".join(outputs)
+    assert "Auto-Grouped Preview" in transcript
+    assert "AMO - Artist - Aria Vance" in transcript
+    assert "AMO - Genre - Electropop" in transcript
+    assert "AMO - Broad Genre - Electronic" in transcript
+    assert "AMO - Artist - Kael Nova" not in transcript
+
+
+def test_cli_artist_only_auto_includes_artist_genres(tmp_path: Path) -> None:
+    selection_path = tmp_path / "data" / "playlist_selection.json"
+    exit_code = main(
+        [
+            "--root",
+            str(tmp_path),
+            "select",
+            "--input",
+            str(SYNTHETIC_EXPORT),
+            "--mapping",
+            str(GENRE_MAPPING),
+            "--output",
+            str(selection_path),
+            "--artist",
+            "Aria Vance",
+            "--confirm",
+        ]
+    )
+    assert exit_code == 0
+    loaded = load_playlist_selection(selection_path)
+    assert loaded.selected_artists == ("Aria Vance",)
+    assert loaded.selected_exact_genres == ("Dance Pop", "Electropop")
+    assert loaded.selected_broad_genres == ("Electronic", "Pop")
