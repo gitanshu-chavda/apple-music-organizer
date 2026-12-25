@@ -141,7 +141,12 @@ def build_parser() -> argparse.ArgumentParser:
     extract_parser.add_argument(
         "--no-prompt",
         action="store_true",
-        help="Start extraction immediately without waiting for Enter.",
+        help="Start extraction immediately after tracklist renders without waiting for Enter.",
+    )
+    extract_parser.add_argument(
+        "--reuse-favorites",
+        action="store_true",
+        help="Skip scrolling and enrich existing data/favorites.json (requires --fetch-genres).",
     )
 
     group_parser = subparsers.add_parser(
@@ -313,12 +318,22 @@ def _run_extract(
     settle_ms: int,
     stable_checks: int,
     no_prompt: bool,
+    reuse_favorites: bool,
 ) -> int:
     if not (3 <= stable_checks <= 5):
         print("Error: --stable-checks must be between 3 and 5.", file=sys.stderr)
         return 2
     if max_albums is not None and max_albums < 0:
         print("Error: --max-albums must be >= 0.", file=sys.stderr)
+        return 2
+    if reuse_favorites and not fetch_genres:
+        print("Error: --reuse-favorites requires --fetch-genres.", file=sys.stderr)
+        return 2
+    if reuse_favorites and not config.favorites_raw_path.exists():
+        print(
+            f"Error: {config.favorites_raw_path} not found. Run 'amo extract' first.",
+            file=sys.stderr,
+        )
         return 2
 
     print("Opening official Apple Music web player in a visible Chromium window (read-only)...")
@@ -327,36 +342,47 @@ def _run_extract(
     session = BrowserSession(config, headless=False)
     try:
         with session.open_page(start_url=source_url) as page:
-            if not no_prompt:
-                print(
-                    "\n1. Sign in manually if prompted.\n"
-                    "2. Click 'Favourite Songs' in the left sidebar (under Library).\n"
-                    "3. Wait until the song rows are visible on screen.\n"
-                )
-                while True:
-                    answer = input(
-                        "Press Enter here to start read-only extraction (or 'q' to quit)... "
-                    ).strip()
-                    if answer.casefold() in {"q", "quit"}:
-                        print("Cancelled before extraction.")
-                        return 1
-                    try:
-                        raw_export = extract_collection(
-                            page,
-                            settle_ms=settle_ms,
-                            stable_checks_required=stable_checks,
-                        )
-                        break
-                    except SourceVerificationError as exc:
-                        print(f"\nNot ready yet: {exc}")
-                        print("Keep this browser window open, finish navigating, and try again.\n")
+            if reuse_favorites:
+                raw_export = load_collection_export(config.favorites_raw_path)
             else:
-                raw_export = extract_collection(
-                    page,
-                    settle_ms=settle_ms,
-                    stable_checks_required=stable_checks,
-                )
-            save_collection_export(config.favorites_raw_path, raw_export)
+                if not no_prompt:
+                    print(
+                        "\n1. Sign in manually if prompted.\n"
+                        "2. Click 'Favourite Songs' in the left sidebar (under Library).\n"
+                        "3. Wait until the song rows are visible on screen.\n"
+                    )
+                    while True:
+                        answer = input(
+                            "Press Enter here to start read-only extraction (or 'q' to quit)... "
+                        ).strip()
+                        if answer.casefold() in {"q", "quit"}:
+                            print("Cancelled before extraction.")
+                            return 1
+                        try:
+                            raw_export = extract_collection(
+                                page,
+                                settle_ms=settle_ms,
+                                stable_checks_required=stable_checks,
+                            )
+                            break
+                        except SourceVerificationError as exc:
+                            print(f"\nNot ready yet: {exc}")
+                            print(
+                                "Keep this browser window open, finish navigating, and try again.\n"
+                            )
+                else:
+                    # Wait briefly for SPA hydration before non-interactive extraction.
+                    page.locator("[data-testid='track-list-item']").first.wait_for(
+                        state="attached",
+                        timeout=config.navigation_timeout_ms,
+                    )
+                    page.wait_for_timeout(1500)
+                    raw_export = extract_collection(
+                        page,
+                        settle_ms=settle_ms,
+                        stable_checks_required=stable_checks,
+                    )
+                save_collection_export(config.favorites_raw_path, raw_export)
 
             final_export = raw_export
             albums_fetched = 0
@@ -369,7 +395,12 @@ def _run_extract(
                         cache,
                         max_albums=max_albums,
                         page_timeout_ms=config.navigation_timeout_ms,
-                        progress_callback=lambda idx, total, msg: print(f"  [{idx}/{total}] {msg}"),
+                        progress_callback=lambda idx, total, msg: print(
+                            f"  [{idx}/{total}] {msg}", flush=True
+                        ),
+                        checkpoint_callback=lambda: save_album_cache(
+                            config.album_cache_path, cache
+                        ),
                     )
                 finally:
                     # Persist fetched cache entries even if interrupted partway.
@@ -644,6 +675,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             settle_ms=args.settle_ms,
             stable_checks=args.stable_checks,
             no_prompt=args.no_prompt,
+            reuse_favorites=args.reuse_favorites,
         )
 
     if args.command == "group":

@@ -147,6 +147,8 @@ def enrich_songs_with_genres(
     max_albums: int | None = None,
     page_timeout_ms: int = 30_000,
     progress_callback: ProgressCallback | None = None,
+    checkpoint_callback: Callable[[], object] | None = None,
+    checkpoint_every: int = 10,
 ) -> tuple[CollectionExport, int]:
     """Enrich songs with album genres via read-only navigation and album-ID caching.
 
@@ -227,6 +229,12 @@ def enrich_songs_with_genres(
                 albums_fetched += 1
                 if progress_callback:
                     progress_callback(index, total_songs, f"fetched album {cache_key}")
+                if (
+                    checkpoint_callback
+                    and checkpoint_every > 0
+                    and albums_fetched % checkpoint_every == 0
+                ):
+                    checkpoint_callback()
             elif progress_callback:
                 progress_callback(index, total_songs, f"cache hit {cache_key}")
 
