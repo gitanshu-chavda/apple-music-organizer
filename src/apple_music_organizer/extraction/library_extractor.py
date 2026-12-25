@@ -264,34 +264,50 @@ def build_song_from_raw_row(
 def verify_favourite_songs_source(page: Any) -> str:
     """Confirm the active page is Apple Music's Favourite Songs collection.
 
-    Returns the sanitized URL path string on success; raises
-    ``SourceVerificationError`` if identity cannot be positively confirmed.
+    Reads live ``window.location.href`` (avoiding stale SPA ``page.url`` values),
+    verifies the visible ``<h1>`` matches Favourite Songs, and checks for either a
+    ``/library/playlist/`` URL (or local ``file://`` fixture) or an active rendered
+    tracklist (column header + track rows) when Apple Music's SPA lags behind on
+    ``/home``. Raises ``SourceVerificationError`` if identity cannot be confirmed.
     """
-    raw_url = str(getattr(page, "url", ""))
-    parsed = urlsplit(raw_url)
+    fallback_url = str(getattr(page, "url", ""))
+    dom_info: dict[str, Any] = page.evaluate(
+        """() => {
+          const h1 = document.querySelector('main h1, h1');
+          const heading = h1 ? (h1.innerText || h1.textContent || '').trim() : '';
+          const hasHeader = !!document.querySelector('[data-testid="tracklist-column-header"]');
+          const rowCount = document.querySelectorAll('[data-testid="track-list-item"]').length;
+          return {
+            liveUrl: window.location.href || '',
+            heading,
+            hasHeader,
+            rowCount,
+          };
+        }"""
+    )
+
+    live_url = str(dom_info.get("liveUrl") or fallback_url)
+    parsed = urlsplit(live_url)
     path = parsed.path
 
-    is_playlist_url = "/library/playlist/" in path or parsed.scheme == "file"
-    h1_text = str(
-        page.evaluate(
-            """() => {
-              const h1 = document.querySelector('main h1, h1');
-              return h1 ? (h1.innerText || h1.textContent || '').trim() : '';
-            }"""
-        )
-    )
+    h1_text = str(dom_info.get("heading", ""))
     normalized_heading = normalize_key(h1_text)
+    has_header = bool(dom_info.get("hasHeader", False))
+    row_count = int(dom_info.get("rowCount", 0))
 
-    if not is_playlist_url or normalized_heading not in {
-        "favourite songs",
-        "favorite songs",
-    }:
+    is_playlist_url = "/library/playlist/" in path or parsed.scheme == "file"
+    is_heading_match = normalized_heading in {"favourite songs", "favorite songs"}
+    is_spa_tracklist_ready = has_header and row_count > 0
+
+    if not is_heading_match or not (is_playlist_url or is_spa_tracklist_ready):
         raise SourceVerificationError(
             "Active page could not be verified as Favourite Songs "
-            f"(heading={h1_text!r}, path={path!r}). Navigate to Favourite Songs first."
+            f"(heading={h1_text!r}, path={path!r}, rows={row_count}, "
+            f"tracklist_header={has_header}). Click 'Favourite Songs' in the left sidebar, "
+            "wait for the song list to appear, and try again."
         )
 
-    return _sanitize_source_url(raw_url) or path
+    return _sanitize_source_url(live_url) or path
 
 
 def extract_collection(

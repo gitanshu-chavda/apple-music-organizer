@@ -312,16 +312,32 @@ def _run_extract(
             if not no_prompt:
                 print(
                     "\n1. Sign in manually if prompted.\n"
-                    "2. Navigate to your Favourite Songs collection.\n"
-                    "3. Confirm tracks are visible on screen.\n"
+                    "2. Click 'Favourite Songs' in the left sidebar (under Library).\n"
+                    "3. Wait until the song rows are visible on screen.\n"
                 )
-                input("Press Enter here to start read-only extraction... ")
-
-            raw_export = extract_collection(
-                page,
-                settle_ms=settle_ms,
-                stable_checks_required=stable_checks,
-            )
+                while True:
+                    answer = input(
+                        "Press Enter here to start read-only extraction (or 'q' to quit)... "
+                    ).strip()
+                    if answer.casefold() in {"q", "quit"}:
+                        print("Cancelled before extraction.")
+                        return 1
+                    try:
+                        raw_export = extract_collection(
+                            page,
+                            settle_ms=settle_ms,
+                            stable_checks_required=stable_checks,
+                        )
+                        break
+                    except SourceVerificationError as exc:
+                        print(f"\nNot ready yet: {exc}")
+                        print("Keep this browser window open, finish navigating, and try again.\n")
+            else:
+                raw_export = extract_collection(
+                    page,
+                    settle_ms=settle_ms,
+                    stable_checks_required=stable_checks,
+                )
             save_collection_export(config.favorites_raw_path, raw_export)
 
             final_export = raw_export

@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+import pytest
+
 from apple_music_organizer.extraction.library_extractor import (
+    SourceVerificationError,
     build_composite_key,
     build_song_from_raw_row,
     deduplicate_artists,
     extract_catalog_id,
     parse_duration_ms,
+    verify_favourite_songs_source,
 )
 
 
@@ -108,3 +114,52 @@ def test_build_composite_key_distinguishes_album_and_duration() -> None:
     k2 = build_composite_key("Echo", "Mira K", "Album B", "3:00")
     k3 = build_composite_key("Echo", "Mira K", "Album A", "3:30")
     assert len({k1, k2, k3}) == 3
+
+
+class _FakeVerifyPage:
+    def __init__(self, cached_url: str, payload: dict[str, Any]) -> None:
+        self.url = cached_url
+        self._payload = payload
+
+    def evaluate(self, _script: str) -> dict[str, Any]:
+        return self._payload
+
+
+def test_verify_source_accepts_live_playlist_url_over_stale_page_url() -> None:
+    page = _FakeVerifyPage(
+        cached_url="https://music.apple.com/in/home",
+        payload={
+            "liveUrl": "https://music.apple.com/library/playlist/p.synthetic?l=en",
+            "heading": "Favourite Songs",
+            "hasHeader": True,
+            "rowCount": 50,
+        },
+    )
+    assert verify_favourite_songs_source(page) == (
+        "https://music.apple.com/library/playlist/p.synthetic"
+    )
+
+
+def test_verify_source_accepts_spa_home_only_when_tracklist_is_rendered() -> None:
+    ready_page = _FakeVerifyPage(
+        cached_url="https://music.apple.com/in/home",
+        payload={
+            "liveUrl": "https://music.apple.com/in/home",
+            "heading": "Favourite Songs",
+            "hasHeader": True,
+            "rowCount": 12,
+        },
+    )
+    assert verify_favourite_songs_source(ready_page) == "https://music.apple.com/in/home"
+
+    home_only = _FakeVerifyPage(
+        cached_url="https://music.apple.com/in/home",
+        payload={
+            "liveUrl": "https://music.apple.com/in/home",
+            "heading": "Favourite Songs",
+            "hasHeader": False,
+            "rowCount": 0,
+        },
+    )
+    with pytest.raises(SourceVerificationError, match="Favourite Songs"):
+        verify_favourite_songs_source(home_only)
