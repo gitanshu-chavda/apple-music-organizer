@@ -343,7 +343,13 @@ def _run_extract(
     try:
         with session.open_page(start_url=source_url) as page:
             if reuse_favorites:
+                # Prefer normalized_favorites.json if it already holds partial album resolutions
+                # for the same collection size so resumed genre passes skip completed 2-hop lookups.
                 raw_export = load_collection_export(config.favorites_raw_path)
+                if config.favorites_normalized_path.exists():
+                    prev_norm = load_collection_export(config.favorites_normalized_path)
+                    if len(prev_norm.songs) == len(raw_export.songs):
+                        raw_export = prev_norm
             else:
                 if not no_prompt:
                     print(

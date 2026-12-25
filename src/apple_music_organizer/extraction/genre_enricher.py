@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -239,7 +240,11 @@ def enrich_songs_with_genres(
                 progress_callback(index, total_songs, f"cache hit {cache_key}")
 
             filtered_genres = filter_generic_genres(album_meta.raw_genres)
-            remove_warnings = frozenset({"missing_genre"}) if filtered_genres else frozenset()
+            remove_warnings = (
+                frozenset({"missing_genre", "album_link_not_found"})
+                if filtered_genres
+                else frozenset({"album_link_not_found"})
+            )
             add_warnings = () if filtered_genres else ("missing_genre",)
 
             enriched_songs.append(
@@ -294,7 +299,15 @@ def _resolve_album_from_song_page(
     delay_ms: int,
 ) -> tuple[str | None, str | None]:
     tab.goto(song_url, wait_until="domcontentloaded", timeout=page_timeout_ms)
-    if delay_ms:
+    # Wait for SPA hydration of the album link instead of a blind short sleep.
+    wait_timeout = min(page_timeout_ms, 8_000)
+    if hasattr(tab, "locator"):
+        with suppress(Exception):
+            tab.locator(SONG_PAGE_ALBUM_LINK_SELECTOR).first.wait_for(
+                state="attached",
+                timeout=wait_timeout,
+            )
+    elif delay_ms:
         tab.wait_for_timeout(delay_ms)
     raw_href: str | None = tab.evaluate(
         """(sel) => {
@@ -324,7 +337,16 @@ def _fetch_album_metadata(
     delay_ms: int,
 ) -> AlbumMetadata:
     tab.goto(album_url, wait_until="domcontentloaded", timeout=page_timeout_ms)
-    if delay_ms:
+    wait_timeout = min(page_timeout_ms, 8_000)
+    if hasattr(tab, "locator"):
+        with suppress(Exception):
+            tab.locator(
+                'script[type="application/ld+json"], ' + ALBUM_HEADER_SELECTOR
+            ).first.wait_for(
+                state="attached",
+                timeout=wait_timeout,
+            )
+    elif delay_ms:
         tab.wait_for_timeout(delay_ms)
     raw_data: dict[str, Any] = tab.evaluate(_READ_ALBUM_GENRE_SCRIPT, ALBUM_HEADER_SELECTOR)
     raw_genres, source, subtitle_text = select_album_genres(
