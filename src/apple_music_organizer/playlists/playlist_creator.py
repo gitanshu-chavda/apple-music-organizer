@@ -361,9 +361,15 @@ def apply_sync_plan(
             continue
 
         # Ensure we are on Favourite Songs before selecting track rows.
-        if "/library/playlist/" not in str(page.url) or favourites_url not in str(page.url):
+        fav_id_match = _PLAYLIST_ID_RE.search(favourites_url)
+        fav_pid = fav_id_match.group("pid") if fav_id_match else ""
+        on_favourites = fav_pid in str(page.url) if fav_pid else favourites_url in str(page.url)
+        if not on_favourites:
             page.goto(favourites_url, wait_until="domcontentloaded", timeout=30_000)
             _wait_for_tracklist(page, timeout_s=20.0)
+            _preload_all_track_rows(page)
+        elif page.locator(TRACK_ROW_SELECTOR).count() <= 100:
+            _preload_all_track_rows(page)
 
         playlist_id = action.playlist_id
         playlist_url = ""
@@ -434,9 +440,10 @@ def apply_sync_plan(
                 continue
             playlist_url = current_manifest.playlists[playlist_id].url
 
-        # Add remaining tracks with bounded retries.
+        # Add remaining tracks with bounded retries and per-track manifest checkpoints.
         for tid in remaining_ids:
             ok = False
+            last_error = ""
             for _attempt in range(max_retries):
                 try:
                     _add_track_to_existing_playlist(
@@ -447,18 +454,34 @@ def apply_sync_plan(
                     )
                     ok = True
                     break
-                except Exception:
+                except Exception as exc:
+                    last_error = f"{type(exc).__name__}: {str(exc).splitlines()[0][:140]}"
                     with suppress(Exception):
                         page.keyboard.press("Escape")
                     page.wait_for_timeout(500)
             if ok:
                 added_ids.append(tid)
+                # Checkpoint immediately so Ctrl+C mid-playlist never loses added track IDs.
+                existing_verified = current_manifest.playlists[playlist_id].verified_track_ids
+                merged_ids = tuple(dict.fromkeys((*existing_verified, *added_ids)))
+                cp_entry = ManifestPlaylist(
+                    playlist_id=playlist_id,
+                    name=action.playlist_name,
+                    url=playlist_url,
+                    created_by=current_manifest.playlists[playlist_id].created_by,
+                    owned=True,
+                    verified_track_ids=merged_ids,
+                    verified_row_count=len(merged_ids),
+                    last_synced_utc=datetime.now(UTC).isoformat(timespec="seconds"),
+                )
+                current_manifest = record_playlist_state(current_manifest, cp_entry)
+                save_sync_manifest(manifest_path, current_manifest)
                 if progress_callback:
                     progress_callback(f"  + {tid} -> {action.playlist_name}")
             else:
                 failed_ids.append(tid)
                 if progress_callback:
-                    progress_callback(f"  ! failed {tid} -> {action.playlist_name}")
+                    progress_callback(f"  ! failed {tid} -> {action.playlist_name} ({last_error})")
 
         # Verify actual playlist membership by opening the playlist page.
         verified_ids: tuple[str, ...] = ()
@@ -530,15 +553,44 @@ def _wait_for_tracklist(page: Any, *, timeout_s: float = 20.0) -> None:
     raise PlaylistSyncError("Tracklist rows did not load in time.")
 
 
-def _locate_track_row_by_id(page: Any, track_id: str) -> Any:
-    selector = f'{TRACK_ROW_SELECTOR}:has(a[href*="/song/"][href*="/{track_id}"])'
-    row = page.locator(selector).first
-    if row.count() > 0:
-        return row
-
-    # Scroll incrementally to bring lazy-loaded rows into DOM if needed.
+def _preload_all_track_rows(page: Any, *, max_steps: int = 120) -> int:
+    """Scroll Favourite Songs once so lazy-loaded rows remain mounted in DOM."""
     sc_sel = 'div#scrollable-page[data-testid="main-section"]'
-    for _ in range(80):
+    has_scroller = bool(page.evaluate("(sel) => !!document.querySelector(sel)", sc_sel))
+    if not has_scroller:
+        return int(page.locator(TRACK_ROW_SELECTOR).count())
+
+    stable_bottom = 0
+    last_count = 0
+    last_height = 0
+    for _ in range(max_steps):
+        metrics: dict[str, int] | None = page.evaluate(
+            """(sel) => {
+              const el = document.querySelector(sel);
+              if (!el) return null;
+              return {
+                scrollTop: Math.round(el.scrollTop),
+                clientHeight: Math.round(el.clientHeight),
+                scrollHeight: Math.round(el.scrollHeight),
+              };
+            }""",
+            sc_sel,
+        )
+        if metrics is None:
+            break
+        count = int(page.locator(TRACK_ROW_SELECTOR).count())
+        at_bottom = metrics["scrollTop"] + metrics["clientHeight"] >= metrics["scrollHeight"] - 10
+        grew = count > last_count or metrics["scrollHeight"] > last_height + 5
+        last_count = max(last_count, count)
+        last_height = max(last_height, metrics["scrollHeight"])
+
+        if at_bottom and not grew:
+            stable_bottom += 1
+            if stable_bottom >= 3:
+                break
+        else:
+            stable_bottom = 0
+
         page.evaluate(
             """(sel) => {
               const el = document.querySelector(sel);
@@ -549,11 +601,23 @@ def _locate_track_row_by_id(page: Any, track_id: str) -> Any:
             }""",
             sc_sel,
         )
-        page.wait_for_timeout(900)
-        row = page.locator(selector).first
-        if row.count() > 0:
-            return row
-    raise PlaylistSyncError(f"Track ID {track_id} could not be located in Favourite Songs.")
+        page.wait_for_timeout(1200)
+
+    # Return to top politely so row-0 hovers start cleanly.
+    page.evaluate(
+        "(sel) => { const el = document.querySelector(sel); if (el) el.scrollTop = 0; }",
+        sc_sel,
+    )
+    page.wait_for_timeout(300)
+    return last_count
+
+
+def _locate_track_row_by_id(page: Any, track_id: str) -> Any:
+    selector = f'{TRACK_ROW_SELECTOR}:has(a[href*="/song/"][href*="/{track_id}"])'
+    row = page.locator(selector).first
+    if row.count() > 0:
+        return row
+    raise PlaylistSyncError(f"Track ID {track_id} is not mounted in Favourite Songs DOM.")
 
 
 def _create_playlist_from_track(
@@ -570,9 +634,11 @@ def _create_playlist_from_track(
     row.locator("button[aria-label='more']").first.click(timeout=5_000)
     page.wait_for_timeout(delay_ms)
 
-    page.locator("[role='menu'] >> text='Add to Playlist'").first.hover(timeout=5_000)
+    page.locator("[role='menu'] button").filter(has_text="Add to Playlist").first.hover(
+        timeout=5_000
+    )
     page.wait_for_timeout(delay_ms)
-    page.locator("[role='menu'] >> text='New Playlist'").first.click(timeout=5_000)
+    page.locator("[role='menu'] button").filter(has_text="New Playlist").first.click(timeout=5_000)
     page.wait_for_timeout(delay_ms)
 
     name_input = page.locator(PLAYLIST_TITLE_INPUT_SELECTOR).first
@@ -582,20 +648,38 @@ def _create_playlist_from_track(
     page.locator(PLAYLIST_CREATE_BUTTON_SELECTOR).first.click(timeout=5_000)
     page.wait_for_timeout(2500)
 
-    link = page.locator(f"nav a:has-text('{playlist_name}')").first
-    if link.count() == 0:
+    link = _find_exact_sidebar_playlist_link(page, playlist_name)
+    if link is None:
         page.reload(wait_until="domcontentloaded", timeout=30_000)
         page.wait_for_timeout(3500)
-        link = page.locator(f"nav a:has-text('{playlist_name}')").first
-    if link.count() == 0:
+        link = _find_exact_sidebar_playlist_link(page, playlist_name)
+    if link is None:
         raise PlaylistSyncError(f"Could not find newly created playlist link for {playlist_name!r}")
 
-    raw_href = link.get_attribute("href") or ""
+    raw_href = link.get("href", "")
     url = raw_href if raw_href.startswith("http") else f"https://music.apple.com{raw_href}"
     match = _PLAYLIST_ID_RE.search(url)
     if not match:
         raise PlaylistSyncError(f"Could not parse stable playlist ID from URL: {url!r}")
     return match.group("pid"), url
+
+
+def _find_exact_sidebar_playlist_link(page: Any, playlist_name: str) -> dict[str, str] | None:
+    """Find an exact-name sidebar playlist link without selector-escaping hazards."""
+    result: dict[str, str] | None = page.evaluate(
+        """(targetName) => {
+          const links = Array.from(document.querySelectorAll('nav a[href*="/library/playlist/"]'));
+          for (const a of links) {
+            const text = (a.innerText || a.textContent || '').trim();
+            if (text === targetName) {
+              return { text, href: a.getAttribute('href') || '' };
+            }
+          }
+          return null;
+        }""",
+        playlist_name,
+    )
+    return result
 
 
 def _add_track_to_existing_playlist(
@@ -608,22 +692,45 @@ def _add_track_to_existing_playlist(
     row = _locate_track_row_by_id(page, track_id)
     row.scroll_into_view_if_needed(timeout=5_000)
     row.hover(timeout=5_000)
-    page.wait_for_timeout(300)
+    page.wait_for_timeout(250)
     row.locator("button[aria-label='more']").first.click(timeout=5_000)
     page.wait_for_timeout(delay_ms)
 
-    page.locator("[role='menu'] >> text='Add to Playlist'").first.hover(timeout=5_000)
+    add_trigger = page.locator("[role='menu'] button").filter(has_text="Add to Playlist").first
+    add_trigger.hover(timeout=5_000)
     page.wait_for_timeout(delay_ms)
 
-    target = page.locator(f"[role='menu'] >> text='{playlist_name}'").first
-    target.wait_for(state="visible", timeout=5_000)
-    target.click(timeout=5_000)
+    # Target the exact button inside the innermost visible submenu (handles special chars
+    # like apostrophes and avoids ambiguous LI/SPAN/Recents duplicates).
+    clicked = bool(
+        page.evaluate(
+            """(targetName) => {
+              const menus = Array.from(document.querySelectorAll('[role="menu"]'))
+                .filter((m) => m.getBoundingClientRect().width > 0);
+              if (menus.length === 0) return false;
+              const sub = menus[menus.length - 1];
+              const buttons = Array.from(sub.querySelectorAll('button'));
+              const match = buttons.find((b) => (b.innerText || '').trim() === targetName);
+              if (!match) return false;
+              match.scrollIntoView({ block: 'nearest' });
+              match.click();
+              return true;
+            }""",
+            playlist_name,
+        )
+    )
+    if not clicked:
+        raise PlaylistSyncError(
+            f"Playlist button {playlist_name!r} not found in Add to Playlist submenu."
+        )
     page.wait_for_timeout(delay_ms)
 
 
 def _verify_playlist_contents(page: Any, playlist_url: str) -> tuple[tuple[str, ...], int]:
     page.goto(playlist_url, wait_until="domcontentloaded", timeout=30_000)
     _wait_for_tracklist(page, timeout_s=20.0)
+    if page.locator(TRACK_ROW_SELECTOR).count() >= 100:
+        _preload_all_track_rows(page)
     paths: list[str] = page.evaluate(
         """(sel) => Array.from(document.querySelectorAll(sel)).map((r) => {
           const a = r.querySelector('a[href*="/song/"]');
