@@ -409,6 +409,20 @@ def apply_sync_plan(
                 save_sync_manifest(manifest_path, current_manifest)
                 if progress_callback:
                     progress_callback(f"Created {action.playlist_name} ({playlist_id})")
+
+                # Reload once before adding songs 2..N: Apple Music's Add to Playlist
+                # submenu caches the pre-create playlist list until a fresh page load.
+                if remaining_ids:
+                    if progress_callback:
+                        progress_callback(
+                            f"Reloading Favourite Songs so '{action.playlist_name}' "
+                            "appears in Add to Playlist submenu..."
+                        )
+                    page.goto(favourites_url, wait_until="domcontentloaded", timeout=30_000)
+                    _wait_for_tracklist(page, timeout_s=20.0)
+                    loaded = _preload_all_track_rows(page)
+                    if progress_callback:
+                        progress_callback(f"Preloaded {loaded} track row(s) from Favourite Songs.")
             except Exception as exc:
                 results.append(
                     SyncActionResult(
@@ -673,7 +687,6 @@ def _create_playlist_from_track(
         page.reload(wait_until="domcontentloaded", timeout=30_000)
         _wait_for_tracklist(page, timeout_s=20.0)
         link = _find_exact_sidebar_playlist_link(page, playlist_name)
-        _preload_all_track_rows(page)
     if link is None:
         raise PlaylistSyncError(f"Could not find newly created playlist link for {playlist_name!r}")
 
